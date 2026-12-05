@@ -7,6 +7,7 @@ on:
     paths: ['**.go', 'go.mod', '.goreleaser.yaml', '.github/workflows/go-ci.yml']
   pull_request:
     paths: ['**.go', 'go.mod', '.goreleaser.yaml', '.github/workflows/go-ci.yml']
+  workflow_dispatch: # 手动运行时额外做一次联网冒烟测试（真实拉取镜像、下载文件与模型）
 
 permissions:
   contents: read
@@ -28,3 +29,33 @@ jobs:
           for t in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/swr-mirror && echo "ok $t"
           done
+
+  smoke:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go build -o /usr/local/bin/swr-mirror ./cmd/swr-mirror && swr-mirror version
+      - name: image
+        run: |
+          swr-mirror image busybox:1.37
+          docker run --rm busybox:1.37 echo "busybox from mirror ok"
+          docker image inspect docker.io/library/busybox:1.37 --format '{{.Id}}'
+      - name: file
+        run: |
+          swr-mirror file https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64 -o jq
+          chmod +x jq && ./jq --version
+      - name: ollama
+        run: |
+          swr-mirror ollama smollm:135m --dir "$PWD/models"
+          docker run -d --name ollama -v "$PWD/models:/root/.ollama/models" ollama/ollama && sleep 5
+          docker exec ollama ollama list | tee list.txt
+          grep -q 'smollm:135m' list.txt
+      - name: 未同步时的提示
+        run: |
+          if swr-mirror image docker.io/library/nonexistent-image-xyz:1 2> err.txt; then exit 1; fi
+          grep -q 'swr-mirror request' err.txt && cat err.txt
