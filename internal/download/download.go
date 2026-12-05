@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -62,11 +63,17 @@ type Options struct {
 	MinParallel int64       // 不小于该大小才分段（默认 64 MiB）
 	OnBytes     func(int64) // 进度回调，可为负（重新下载时回退）
 	OnStatus    func(string)
+	// IdleTimeout：连接在这么久内收不到任何数据就断开重连（默认 60 秒）。
+	// 跨境连接可能停住却不断开，没有这个超时会一直挂着。
+	IdleTimeout time.Duration
 }
 
 func (o *Options) defaults() {
 	if o.Conns <= 0 {
 		o.Conns = 4
+	}
+	if o.IdleTimeout <= 0 {
+		o.IdleTimeout = 60 * time.Second
 	}
 	if o.ChunkSize <= 0 {
 		o.ChunkSize = 32 << 20
@@ -156,11 +163,12 @@ func single(ctx context.Context, part string, size int64, want string, open Open
 		if size > 0 && have == size {
 			return nil
 		}
-		resp, err := open(ctx, have, -1)
+		resp, wd, err := openWatched(ctx, open, have, -1, opt.IdleTimeout)
 		if err != nil {
 			return err
 		}
 		defer resp.Body.Close()
+		defer wd.stop()
 		if have > 0 && resp.StatusCode != http.StatusPartialContent { // 不支持 Range：从头开始
 			opt.add(-have)
 			if err := resetFile(f, h); err != nil {
@@ -168,7 +176,7 @@ func single(ctx context.Context, part string, size int64, want string, open Open
 			}
 			have = 0
 		}
-		n, err := io.Copy(io.MultiWriter(f, h), countingReader(resp.Body, &opt))
+		n, err := io.Copy(io.MultiWriter(f, h), countingReader(wd, &opt))
 		have += n
 		if err != nil {
 			return err // 读到一半断开：属于临时错误，下次从 have 续传
@@ -332,16 +340,17 @@ func fetchChunk(ctx context.Context, f *os.File, i int, size int64, open OpenFun
 	end := start + chunkLen(i, size, opt.ChunkSize) - 1
 	var written int64
 	err := Retry(ctx, func() error {
-		resp, err := open(ctx, start+written, end)
+		resp, wd, err := openWatched(ctx, open, start+written, end, opt.IdleTimeout)
 		if err != nil {
 			return err
 		}
 		defer resp.Body.Close()
+		defer wd.stop()
 		if resp.StatusCode != http.StatusPartialContent {
 			return permanent(errNoRange)
 		}
 		w := &offsetWriter{f: f, off: start + written}
-		n, err := io.Copy(w, io.LimitReader(countingReader(resp.Body, opt), end-start-written+1))
+		n, err := io.Copy(w, io.LimitReader(countingReader(wd, opt), end-start-written+1))
 		written += n
 		if err != nil {
 			return err
@@ -355,6 +364,51 @@ func fetchChunk(ctx context.Context, f *os.File, i int, size int64, open OpenFun
 		opt.add(-written) // 这一段下次会重新下载
 	}
 	return err
+}
+
+// errStalled 表示连接长时间收不到数据，被主动断开（属于临时错误，会续传重试）。
+var errStalled = errors.New("连接长时间没有数据，已断开重连")
+
+// watchdog 在 idle 时间内没有读到任何数据时取消请求，防止停住但不断开的连接一直挂着。
+type watchdog struct {
+	r      io.Reader
+	idle   time.Duration
+	timer  *time.Timer
+	cancel context.CancelFunc
+	fired  atomic.Bool
+}
+
+// openWatched 发起请求并为响应体加上空闲超时（从发起请求起就开始计时）。
+func openWatched(ctx context.Context, open OpenFunc, start, end int64, idle time.Duration) (*http.Response, *watchdog, error) {
+	actx, cancel := context.WithCancel(ctx)
+	wd := &watchdog{idle: idle, cancel: cancel}
+	wd.timer = time.AfterFunc(idle, func() { wd.fired.Store(true); cancel() })
+	resp, err := open(actx, start, end)
+	if err != nil {
+		wd.stop()
+		if wd.fired.Load() && ctx.Err() == nil {
+			return nil, nil, errStalled
+		}
+		return nil, nil, err
+	}
+	wd.r = resp.Body
+	return resp, wd, nil
+}
+
+func (w *watchdog) Read(p []byte) (int, error) {
+	n, err := w.r.Read(p)
+	if n > 0 {
+		w.timer.Reset(w.idle)
+	}
+	if err != nil && err != io.EOF && w.fired.Load() {
+		return n, errStalled
+	}
+	return n, err
+}
+
+func (w *watchdog) stop() {
+	w.timer.Stop()
+	w.cancel()
 }
 
 type offsetWriter struct {

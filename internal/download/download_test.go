@@ -174,6 +174,53 @@ func TestParallelWithCuts(t *testing.T) {
 	check(t, dst, data)
 }
 
+// 连接停住但不断开（跨境链路常见）：空闲超时后断开重连并续传，而不是一直挂着。
+func TestStalledConnectionIsRetried(t *testing.T) {
+	data, sum := testData(400_000)
+	var stalls atomic.Int32
+	stalls.Store(2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start, end := 0, len(data)-1
+		if rg := r.Header.Get("Range"); rg != "" {
+			a, b, _ := strings.Cut(strings.TrimPrefix(rg, "bytes="), "-")
+			start, _ = strconv.Atoi(a)
+			if b != "" {
+				end, _ = strconv.Atoi(b)
+			}
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(data)))
+			w.WriteHeader(http.StatusPartialContent)
+		}
+		body := data[start : end+1]
+		if len(body) > 20_000 && stalls.Add(-1) >= 0 {
+			w.Write(body[:20_000])
+			w.(http.Flusher).Flush()
+			<-r.Context().Done() // 停住，直到客户端断开
+			return
+		}
+		w.Write(body)
+	}))
+	defer srv.Close()
+	s := &server{srv: srv}
+	for _, opt := range []Options{
+		{IdleTimeout: 200 * time.Millisecond},
+		{IdleTimeout: 200 * time.Millisecond, Conns: 3, ChunkSize: 100_000, MinParallel: 200_000},
+	} {
+		stalls.Store(2)
+		dst := filepath.Join(t.TempDir(), "f.bin")
+		done := make(chan error, 1)
+		go func() { _, err := File(context.Background(), dst, int64(len(data)), sum, s.open(), opt); done <- err }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("download hung on a stalled connection")
+		}
+		check(t, dst, data)
+	}
+}
+
 func TestDigestMismatchAndNotFoundAreNotRetried(t *testing.T) {
 	data, _ := testData(20_000)
 	s := newServer(t, data)
