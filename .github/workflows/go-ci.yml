@@ -90,6 +90,22 @@ jobs:
           EXTRA_REGISTRY= bash .github/scripts/extra-target.sh "$src" docker.io/library/busybox 1.37
           if bash .github/scripts/extra-target.sh "$src" 'x/$(id)' 1; then exit 1; fi
 
+      - name: ModelPack 互通性（modctl）
+        run: |
+          # 用 CNCF ModelPack 官方工具 modctl 读取同步的 HuggingFace 模型，验证格式符合规范
+          v=0.2.2 base=https://github.com/modelpack/modctl/releases/download/v0.2.2
+          curl -fsSL -o modctl.tgz "$base/modctl-$v-linux-amd64.tar.gz"
+          curl -fsSL "$base/checksums.txt" | grep " modctl-$v-linux-amd64.tar.gz\$" | sed 's/  .*/  modctl.tgz/' | sha256sum -c -
+          mkdir -p modctl-bin && tar xzf modctl.tgz -C modctl-bin && sudo install -m 0755 "$(find modctl-bin -type f -name modctl | head -1)" /usr/local/bin/modctl
+          ref=swr.cn-east-3.myhuaweicloud.com/sreyun/models/huggingface.co/qwen/qwen3-0.6b:main
+          modctl inspect --remote "$ref" | tee inspect.json
+          grep -q 'safetensors' inspect.json
+          modctl fetch "$ref" --output mp --patterns config.json --patterns tokenizer_config.json
+          jq -e '.architectures[0] == "Qwen3ForCausalLM"' mp/config.json
+          test -s mp/tokenizer_config.json
+          # 旧客户端依赖的 OCI 标题注解仍然保留
+          oras manifest fetch "$ref" | jq -e '.artifactType == "application/vnd.cncf.model.manifest.v1+json" and all(.layers[]; .annotations["org.opencontainers.image.title"] == .annotations["org.cncf.model.filepath"])'
+
       - name: 未同步时的提示
         run: |
           if swr-mirror image docker.io/library/nonexistent-image-xyz:1 2> err.txt; then exit 1; fi
