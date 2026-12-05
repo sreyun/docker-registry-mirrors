@@ -45,13 +45,13 @@ jobs:
 
       - name: 提交变更
         run: |
-          # 只有镜像或标签变化时才提交（忽略生成时间与拉取次数的变化）
+          # 只有内容、标签或大小变化时才提交（忽略生成时间与拉取次数的变化）
           if git diff --quiet -- images.json IMAGES.md && [ -z "$(git status --porcelain -- images.json IMAGES.md)" ]; then
             echo "清单无变化"; exit 0
           fi
           if git cat-file -e HEAD:images.json 2>/dev/null &&
-             diff <(git show HEAD:images.json | jq -S '[.images[] | {kind, source, tags}]') \
-                  <(jq -S '[.images[] | {kind, source, tags}]' images.json) >/dev/null; then
+             diff <(git show HEAD:images.json | jq -S '[.images[] | {kind, source, tags, size}]') \
+                  <(jq -S '[.images[] | {kind, source, tags, size}]' images.json) >/dev/null; then
             echo "镜像与标签无变化，跳过提交"; exit 0
           fi
           git config user.name "github-actions[bot]"
