@@ -6,7 +6,7 @@
 #   hf-pull.sh Qwen/Qwen3-0.6B /data/models/qwen3-0.6b
 #
 # 模型需先同步（提 Sync Model issue，标题写 huggingface.co/<组织>/<模型>）。
-# 支持断点续传；已下载且 sha256 正确的文件会跳过。需要 curl 与 python3。
+# 支持断点续传；已下载且 sha256 正确的文件会跳过。需要 curl 与 python3（或 python）。
 # 环境变量 MIRROR 默认 swr.cn-east-3.myhuaweicloud.com/sreyun。
 set -euo pipefail
 
@@ -17,7 +17,8 @@ REV_RE='^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$'
 die() { echo "错误：$*" >&2; exit 1; }
 [ $# -ge 1 ] || die "用法：$0 <组织/模型[@分支或提交]> [保存目录]"
 command -v curl >/dev/null || die "需要 curl"
-command -v python3 >/dev/null || die "需要 python3"
+PY=$(command -v python3 || command -v python || true) # Windows Git Bash 下通常只有 python
+[ -n "$PY" ] || die "需要 python3"
 if command -v sha256sum >/dev/null; then sha() { sha256sum "$1" | cut -c1-64; }; else sha() { shasum -a 256 "$1" | cut -c1-64; }; fi
 
 s=$(printf '%s' "$1" | tr -d '[:space:]')
@@ -42,7 +43,7 @@ manifest=$(curl -fsS "${auth[@]}" -H 'Accept: application/vnd.oci.image.manifest
   die "镜像仓库里还没有 $s@$rev。请先提交同步：https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-model.yml （标题写 huggingface.co/$s）"
 
 # 解析清单：每行「sha256 大小 相对路径」。路径必须安全（不能是绝对路径或含 ..），防止写到目录外
-list=$(printf '%s' "$manifest" | python3 -c '
+list=$(printf '%s' "$manifest" | "$PY" -c '
 import json, re, sys
 m = json.load(sys.stdin)
 ok = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$")
@@ -53,7 +54,7 @@ for l in m.get("layers", []):
     if not ok.match(p) or ".." in p.split("/") or not re.fullmatch(r"sha256:[a-f0-9]{64}", d):
         sys.exit("清单里有不安全的文件路径：" + p)
     print(d[7:], int(l.get("size", 0)), p)
-') || die "无法解析模型清单"
+' | tr -d '\r') || die "无法解析模型清单" # Windows 版 Python 输出 CRLF
 
 commit=$(printf '%s\n' "$list" | awk '$1=="rev"{print $2}')
 n=$(printf '%s\n' "$list" | grep -vc '^rev ')
