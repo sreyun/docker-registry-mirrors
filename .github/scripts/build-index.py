@@ -5,7 +5,9 @@
 需要已配置好 hcloud（AK/SK 与区域）。
 """
 import json
+import re
 import subprocess
+import urllib.request
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -27,6 +29,31 @@ def hcloud_list(namespace, offset):
                 return data[key]
         raise SystemExit(f"无法识别的 ListReposDetails 返回：{out[:300]}")
     return data
+
+
+def revision_size(registry, repo, tags):
+    """HuggingFace 模型的实际大小：读取分支标签（如 main）指向的清单，累加各文件大小。
+
+    SWR 返回的仓库大小按标签累加，而 main 与提交 sha 两个标签指向同一份内容，会算成两倍。
+    仓库已设为公开，匿名读取即可；失败时返回 None，由调用方退回 SWR 的数值。
+    """
+    tag = next((t for t in tags if not re.fullmatch(r"[a-f0-9]{40}", t)), tags[0] if tags else None)
+    if not tag:
+        return None
+    try:
+        auth = f"https://{registry}/swr/auth/v2/registry/auth/?service={registry}&scope=repository:{repo}:pull"
+        with urllib.request.urlopen(auth, timeout=30) as r:
+            token = json.load(r)["token"]
+        req = urllib.request.Request(
+            f"https://{registry}/v2/{repo}/manifests/{tag}",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.oci.image.manifest.v1+json"},
+        )
+        with urllib.request.urlopen(req, timeout=30) as r:
+            m = json.load(r)
+        return sum(int(layer.get("size", 0)) for layer in m.get("layers", []))
+    except Exception as e:  # 只影响展示
+        print(f"读取 {repo}:{tag} 清单失败：{e}", file=sys.stderr)
+        return None
 
 
 def human(n):
@@ -65,14 +92,18 @@ def main():
             continue
         if kind == "image" and host == OLLAMA_HOST:
             kind = "model"
+        tags = sorted(r.get("tags") or [], reverse=True)
+        size = int(r.get("size") or 0)
+        if kind == "hf":  # 分支名与提交 sha 指向同一版本，SWR 的数值会重复计算
+            size = revision_size(registry, f"{namespace}/{name}", tags) or size
         items.append({
             "kind": kind,
             "source": rest,
             "target": f"{registry}/{namespace}/{name}",
-            "tags": sorted(r.get("tags") or [], reverse=True),
+            "tags": tags,
             "public": True,
             "downloads": int(r.get("num_download") or 0),
-            "size": int(r.get("size") or 0),
+            "size": size,
             "updated": str(r.get("updated") or r.get("updated_at") or "")[:10],
         })
     items.sort(key=lambda x: (x["kind"], x["source"]))
