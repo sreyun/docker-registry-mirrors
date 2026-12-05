@@ -1,24 +1,24 @@
-// Package registry 是一个只读的 OCI Registry 客户端：匿名获取 token、读取清单、断点续传下载 blob。
+// Package registry 是一个只读的 OCI Registry 客户端：匿名获取 token、读取清单、下载 blob。
 //
 // 认证走标准的 Bearer challenge 流程（请求返回 401 时按 WWW-Authenticate 换 token），
-// 因此不绑定华为云，阿里云 ACR、腾讯云 TCR、Harbor 等同样适用。
+// 因此不绑定华为云，阿里云 ACR、腾讯云 TCR、Harbor、Ollama 官方仓库等同样适用。
+// 下载由 internal/download 负责：断点续传、大文件分段并行、只对临时错误重试。
 package registry
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sreyun/docker-registry-mirrors/internal/download"
 )
 
 // 常用的清单类型
@@ -30,7 +30,7 @@ const (
 )
 
 // ErrNotFound 表示仓库或标签不存在（匿名访问不存在的仓库时，部分仓库返回 401 而不是 404，同样归为此类）。
-var ErrNotFound = errors.New("not found")
+var ErrNotFound = download.ErrNotFound
 
 // Client 访问某个镜像仓库（例如 swr.cn-east-3.myhuaweicloud.com）。
 type Client struct {
@@ -46,15 +46,16 @@ type Client struct {
 func New(host string) *Client {
 	return &Client{
 		Host:      host,
-		HTTP:      &http.Client{Transport: transport()}, // 不设总超时：大文件可能下载很久
+		HTTP:      &http.Client{Transport: Transport()}, // 不设总超时：大文件可能下载很久
 		UserAgent: "swr-mirror",
 		tokens:    map[string]string{},
 	}
 }
 
-func transport() http.RoundTripper {
+// Transport 返回带响应头超时的 Transport，防止连接挂起。
+func Transport() http.RoundTripper {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.ResponseHeaderTimeout = 60 * time.Second // 防止连接挂起
+	t.ResponseHeaderTimeout = 60 * time.Second
 	return t
 }
 
@@ -80,21 +81,24 @@ var digestRE = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 // ValidDigest 判断是否为合法的 sha256 摘要。
 func ValidDigest(d string) bool { return digestRE.MatchString(d) }
 
-// FetchManifest 读取清单原文。accept 为空时接受常见的清单类型。
+// FetchManifest 读取清单原文（临时错误会自动重试）。accept 为空时接受常见的清单类型。
 func (c *Client) FetchManifest(repo, ref string, accept ...string) ([]byte, string, error) {
 	if len(accept) == 0 {
 		accept = []string{MediaOCIManifest, MediaDockerManifest, MediaOCIIndex, MediaDockerList}
 	}
-	resp, err := c.get(repo, fmt.Sprintf("/v2/%s/manifests/%s", repo, ref), http.Header{"Accept": {strings.Join(accept, ", ")}})
-	if err != nil {
-		return nil, "", err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if err != nil {
-		return nil, "", err
-	}
-	return body, resp.Header.Get("Content-Type"), nil
+	var body []byte
+	var ctype string
+	err := download.Retry(context.Background(), func() error {
+		resp, err := c.get(context.Background(), repo, fmt.Sprintf("/v2/%s/manifests/%s", repo, ref), http.Header{"Accept": {strings.Join(accept, ", ")}})
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		body, err = io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+		ctype = resp.Header.Get("Content-Type")
+		return err
+	})
+	return body, ctype, err
 }
 
 // GetManifest 读取并解析清单。
@@ -110,132 +114,42 @@ func (c *Client) GetManifest(repo, ref string, accept ...string) (*Manifest, []b
 	return &m, raw, nil
 }
 
-// Download 把 blob 下载到 dst：先写 dst.partial，支持断点续传，校验 sha256 后改名。
-// dst 已存在且大小、摘要都正确时直接跳过并返回 skipped=true。onBytes 用于汇报进度（可为 nil）。
-func (c *Client) Download(repo string, d Descriptor, dst string, onBytes func(int64)) (skipped bool, err error) {
+// BlobOpener 返回读取某个 blob 的 OpenFunc：每次调用都重新请求 blob 接口，
+// 因此跳转到短时效预签名地址（如 SWR 约 1 分钟）的仓库也能分段、续传。
+func (c *Client) BlobOpener(repo, digest string) download.OpenFunc {
+	return func(ctx context.Context, start, end int64) (*http.Response, error) {
+		hdr := http.Header{}
+		if r := RangeHeader(start, end); r != "" {
+			hdr.Set("Range", r)
+		}
+		return c.get(ctx, repo, fmt.Sprintf("/v2/%s/blobs/%s", repo, digest), hdr)
+	}
+}
+
+// RangeHeader 生成 Range 请求头；请求整个文件时返回空串。
+func RangeHeader(start, end int64) string {
+	switch {
+	case end >= 0:
+		return fmt.Sprintf("bytes=%d-%d", start, end)
+	case start > 0:
+		return fmt.Sprintf("bytes=%d-", start)
+	}
+	return ""
+}
+
+// Download 把 blob 下载到 dst，按 sha256 校验；已存在且正确时返回 skipped=true。
+func (c *Client) Download(ctx context.Context, repo string, d Descriptor, dst string, opt download.Options) (skipped bool, err error) {
 	if !ValidDigest(d.Digest) {
 		return false, fmt.Errorf("非法摘要：%q", d.Digest)
 	}
-	want := strings.TrimPrefix(d.Digest, "sha256:")
-	if st, err := os.Stat(dst); err == nil && (d.Size == 0 || st.Size() == d.Size) {
-		if got, err := fileSHA256(dst); err == nil && got == want {
-			if onBytes != nil {
-				onBytes(st.Size())
-			}
-			return true, nil
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return false, err
-	}
-	part := dst + ".partial"
-
-	for attempt := 1; ; attempt++ {
-		err = c.downloadOnce(repo, d, part, onBytes)
-		if err == nil || attempt >= 5 || errors.Is(err, errDigestMismatch) || errors.Is(err, ErrNotFound) {
-			break
-		}
-		time.Sleep(time.Duration(attempt) * 2 * time.Second)
-	}
-	if err != nil {
-		return false, err
-	}
-	if err := os.Rename(part, dst); err != nil {
-		// Windows 上目标已存在时 Rename 会失败
-		_ = os.Remove(dst)
-		if err := os.Rename(part, dst); err != nil {
-			return false, err
-		}
-	}
-	return false, nil
-}
-
-var errDigestMismatch = errors.New("sha256 校验失败")
-
-func (c *Client) downloadOnce(repo string, d Descriptor, part string, onBytes func(int64)) error {
-	h := sha256.New()
-	var have int64
-	if f, err := os.Open(part); err == nil { // 续传：先把已下载部分计入哈希
-		n, err := io.Copy(h, f)
-		f.Close()
-		if err != nil {
-			return err
-		}
-		have = n
-		if d.Size > 0 && have > d.Size {
-			_ = os.Remove(part)
-			h.Reset()
-			have = 0
-		}
-	}
-	if onBytes != nil && have > 0 {
-		onBytes(have)
-	}
-	hdr := http.Header{}
-	if have > 0 && (d.Size == 0 || have < d.Size) {
-		hdr.Set("Range", fmt.Sprintf("bytes=%d-", have))
-	}
-	if d.Size == 0 || have < d.Size {
-		resp, err := c.get(repo, fmt.Sprintf("/v2/%s/blobs/%s", repo, d.Digest), hdr)
-		if err != nil {
-			return err
-		}
-		defer resp.Body.Close()
-		flag := os.O_CREATE | os.O_WRONLY | os.O_APPEND
-		if resp.StatusCode != http.StatusPartialContent { // 服务端不支持 Range：从头开始
-			flag = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
-			if onBytes != nil && have > 0 {
-				onBytes(-have)
-			}
-			h.Reset()
-			have = 0
-		}
-		f, err := os.OpenFile(part, flag, 0o644)
-		if err != nil {
-			return err
-		}
-		w := io.MultiWriter(f, h, progressWriter(onBytes))
-		_, copyErr := io.Copy(w, resp.Body)
-		if err := f.Close(); copyErr == nil {
-			copyErr = err
-		}
-		if copyErr != nil {
-			return copyErr
-		}
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != strings.TrimPrefix(d.Digest, "sha256:") {
-		_ = os.Remove(part)
-		return fmt.Errorf("%w：%s", errDigestMismatch, filepath.Base(strings.TrimSuffix(part, ".partial")))
-	}
-	return nil
-}
-
-type progressWriter func(int64)
-
-func (p progressWriter) Write(b []byte) (int, error) {
-	if p != nil {
-		p(int64(len(b)))
-	}
-	return len(b), nil
-}
-
-func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return download.File(ctx, dst, d.Size, d.Digest, c.BlobOpener(repo, d.Digest), opt)
 }
 
 // get 发起 GET；遇到 401 时按 challenge 换 token 后重试一次。
-func (c *Client) get(repo, path string, hdr http.Header) (*http.Response, error) {
+// 返回 200 / 206 的响应；不存在返回 ErrNotFound；其他状态返回 *download.HTTPError。
+func (c *Client) get(ctx context.Context, repo, path string, hdr http.Header) (*http.Response, error) {
 	for try := 0; try < 2; try++ {
-		req, err := http.NewRequest(http.MethodGet, "https://"+c.Host+path, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+c.Host+path, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -256,7 +170,7 @@ func (c *Client) get(repo, path string, hdr http.Header) (*http.Response, error)
 		case resp.StatusCode == http.StatusUnauthorized && try == 0:
 			challenge := resp.Header.Get("WWW-Authenticate")
 			resp.Body.Close()
-			if err := c.authenticate(repo, challenge); err != nil {
+			if err := c.authenticate(ctx, repo, challenge); err != nil {
 				return nil, err
 			}
 			continue
@@ -264,9 +178,8 @@ func (c *Client) get(repo, path string, hdr http.Header) (*http.Response, error)
 			resp.Body.Close()
 			return nil, ErrNotFound
 		default:
-			msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 			resp.Body.Close()
-			return nil, fmt.Errorf("%s %s：HTTP %d %s", req.Method, path, resp.StatusCode, strings.TrimSpace(string(msg)))
+			return nil, download.NewHTTPError(resp)
 		}
 	}
 	return nil, ErrNotFound
@@ -281,7 +194,7 @@ func (c *Client) token(repo string) string {
 var challengeParam = regexp.MustCompile(`(\w+)="([^"]*)"`)
 
 // authenticate 解析 `Bearer realm="...",service="...",scope="..."` 并匿名换取 token。
-func (c *Client) authenticate(repo, challenge string) error {
+func (c *Client) authenticate(ctx context.Context, repo, challenge string) error {
 	if !strings.HasPrefix(strings.ToLower(challenge), "bearer ") {
 		return fmt.Errorf("不支持的认证方式：%q", challenge)
 	}
@@ -300,7 +213,7 @@ func (c *Client) authenticate(repo, challenge string) error {
 	q.Set("scope", "repository:"+repo+":pull")
 	realm.RawQuery = q.Encode()
 
-	req, _ := http.NewRequest(http.MethodGet, realm.String(), nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, realm.String(), nil)
 	req.Header.Set("User-Agent", c.UserAgent)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
@@ -313,7 +226,7 @@ func (c *Client) authenticate(repo, challenge string) error {
 		// 仓库不存在（或未公开）时，部分仓库（如华为云 SWR）在换 token 这一步就拒绝
 		return ErrNotFound
 	default:
-		return fmt.Errorf("获取匿名 token 失败：HTTP %d", resp.StatusCode)
+		return download.NewHTTPError(resp)
 	}
 	var body struct {
 		Token       string `json:"token"`

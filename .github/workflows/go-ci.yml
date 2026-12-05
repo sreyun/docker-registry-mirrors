@@ -55,6 +55,18 @@ jobs:
           docker run -d --name ollama -v "$PWD/models:/root/.ollama/models" ollama/ollama && sleep 5
           docker exec ollama ollama list | tee list.txt
           grep -q 'smollm:135m' list.txt
+      - name: 多源回退
+        run: |
+          # 镜像仓库没有 → Ollama 官方仓库
+          swr-mirror ollama all-minilm:22m --dir "$PWD/models" 2>&1 | tee ollama.log
+          grep -q 'Ollama 官方仓库' ollama.log
+          # 只用 HuggingFace（GitHub 机器在境外，hf-mirror.com 会跳转回 huggingface.co）
+          swr-mirror hf hf-internal-testing/tiny-random-gpt2 --source hf --dir tiny
+          test -s tiny/config.json
+          # 镜像仓库没有的文件 → 直接从 GitHub 下载
+          swr-mirror file https://github.com/derailed/k9s/releases/download/v0.32.5/checksums.sha256 -o k9s.sha256
+          test -s k9s.sha256
+
       - name: 未同步时的提示
         run: |
           if swr-mirror image docker.io/library/nonexistent-image-xyz:1 2> err.txt; then exit 1; fi

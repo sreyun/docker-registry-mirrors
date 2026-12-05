@@ -98,13 +98,15 @@ curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools
 | 命令 | 作用 |
 |------|------|
 | `swr-mirror image nginx:1.27` | 拉取已同步的镜像并改回原名（自动选择 docker / podman / nerdctl） |
-| `swr-mirror ollama qwen3:0.6b` | 下载 Ollama 模型到本机模型目录，之后直接 `ollama run` |
-| `swr-mirror hf Qwen/Qwen3-0.6B` | 下载 HuggingFace 模型目录（多文件并行、断点续传），之后直接 `vllm serve` |
-| `swr-mirror file <GitHub Release 地址>` | 下载已同步的 Release 文件 |
+| `swr-mirror ollama qwen3:0.6b` | 下载 Ollama 模型到本机模型目录，之后直接 `ollama run`；没同步时改从 Ollama 官方仓库下载 |
+| `swr-mirror hf Qwen/Qwen3-0.6B` | 下载 HuggingFace 模型目录，之后直接 `vllm serve`；依次尝试镜像仓库 → ModelScope → hf-mirror.com |
+| `swr-mirror file <GitHub Release 地址>` | 下载 Release 文件；没同步时直接从 GitHub 下载 |
 | `swr-mirror search vllm` | 搜索已同步的镜像、模型与文件 |
 | `swr-mirror request <名称或地址>...` | 在浏览器中打开已填好标题的同步请求，自动选择模板 |
 
-- 下载前会先检查是否已同步，没有时会提示用 `swr-mirror request` 提交同步请求。
+- **多源回退**：已同步的内容优先从国内镜像仓库下载，并逐个校验 sha256；没同步的自动换下一个来源，不用等同步。`--source` 可以指定只用某个来源，例如 `--source modelscope`。
+- **下载更稳更快**：大文件分段并行下载（`-c` 设置连接数，默认 4），`hf` 还会同时下载多个文件（`-j`，默认 3）。中断后重新运行会断点续传；只对网络中断、超时、429、5xx 这类临时错误按指数退避重试。
+- HuggingFace 地址默认 `https://hf-mirror.com`，可以用 `--hf-endpoint` 或环境变量 `HF_ENDPOINT` 修改；受限（gated）模型可以设置 `HF_TOKEN`。
 - `--mirror <域名>/<命名空间>`（或环境变量 `SWR_MIRROR`）切换到你 Fork 后自己的镜像仓库。认证走标准 Registry 流程，不绑定华为云。
 - 下面各节里的 `curl ... | bash` 脚本仍然可用，适合不想安装程序的场景。
 

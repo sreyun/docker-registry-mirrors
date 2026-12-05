@@ -61,7 +61,8 @@ def plan(repo, rev, max_bytes):
         if not PATH_RE.match(path) or ".." in path.split("/"):
             skipped.append(path)
             continue
-        size = int(s.get("size") or (s.get("lfs") or {}).get("size") or 0)
+        # size 与 lfs.size 可能缺失或不一致：取较大者，避免把大模型算成几 MB 而绕过大小上限
+        size = max(int(s.get("size") or 0), int((s.get("lfs") or {}).get("size") or 0))
         sha = (s.get("lfs") or {}).get("sha256") or "-"
         if sha != "-" and not re.fullmatch(r"[a-f0-9]{64}", sha):
             sha = "-"
