@@ -1,6 +1,6 @@
 # 已同步清单
 
-> 由工作流自动生成，请勿手动编辑 · 镜像 **28** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **17** 个 · 更新于 2026-12-05 16:30 UTC
+> 由工作流自动生成，请勿手动编辑 · 镜像 **30** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **17** 个 · 更新于 2026-12-05 16:33 UTC
 
 按 `Ctrl + F` 搜索。没有找到？[同步镜像 / Ollama 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml) · [同步 HuggingFace 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-model.yml) · [同步文件](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml)
 
@@ -13,7 +13,7 @@
 
 拉取：`docker pull swr.cn-east-3.myhuaweicloud.com/sreyun/<名称>:<标签>`
 
-### docker.io（22）
+### docker.io（24）
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
@@ -29,9 +29,11 @@
 | `docker.io/jc21/nginx-proxy-manager` | `latest` | 363 MB | 1 | 2025-11-11 |
 | `docker.io/justsong/one-api` | `latest` | 25 MB | 0 | 2026-07-31 |
 | `docker.io/library/busybox` | `1.37` `1.36` | 33 MB | 16 | 2026-12-05 |
-| `docker.io/library/mysql` | `5.7.44` | 143 MB | 0 | 2026-12-05 |
+| `docker.io/library/mysql` | `8.4` `5.7.44` | 608 MB | 0 | 2026-12-05 |
+| `docker.io/linuxserver/nginx` | `amd64-1.28.0` | 56 MB | 0 | 2026-12-05 |
 | `docker.io/mysql` | `5.7.44` `5.7.43` `5.7.42` `5.7.41` | 580 MB | 2 | 2025-08-22 |
 | `docker.io/nginx` | `stable-alpine3.21-perl` `latest` | 89 MB | 1 | 2026-02-25 |
+| `docker.io/nginxinc/nginx-unprivileged` | `1.19-alpine` | 64 MB | 0 | 2026-12-05 |
 | `docker.io/node` | `22-alpine` `20-alpine` | 101 MB | 164 | 2026-07-16 |
 | `docker.io/p3terx/aria2-pro` | `latest` | 12 MB | 3 | 2026-09-21 |
 | `docker.io/postgres` | `18-alpine` | 114 MB | 4 | 2026-07-10 |
@@ -70,7 +72,7 @@
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
-| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 1.4 GB | 22 | 2026-12-05 |
+| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 1.4 GB | 23 | 2026-12-05 |
 
 ## 文件（GitHub Release）
 

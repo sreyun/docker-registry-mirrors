@@ -245,7 +245,7 @@
     "c1899de289a04d12100db370d81485cdf75e47ca"
    ],
    "public": true,
-   "downloads": 22,
+   "downloads": 23,
    "size": 1519207673,
    "updated": "2026-12-05"
   },
@@ -401,11 +401,24 @@
    "source": "docker.io/library/mysql",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/mysql",
    "tags": [
+    "8.4",
     "5.7.44"
    ],
    "public": true,
    "downloads": 0,
-   "size": 149454671,
+   "size": 637586722,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "image",
+   "source": "docker.io/linuxserver/nginx",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/linuxserver/nginx",
+   "tags": [
+    "amd64-1.28.0"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 58655250,
    "updated": "2026-12-05"
   },
   {
@@ -435,6 +448,18 @@
    "downloads": 1,
    "size": 93715490,
    "updated": "2026-02-25"
+  },
+  {
+   "kind": "image",
+   "source": "docker.io/nginxinc/nginx-unprivileged",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/nginxinc/nginx-unprivileged",
+   "tags": [
+    "1.19-alpine"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 67337599,
+   "updated": "2026-12-05"
   },
   {
    "kind": "image",
