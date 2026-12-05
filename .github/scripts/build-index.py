@@ -50,7 +50,10 @@ def main():
     items = []
     for r in repos:
         name = str(r.get("name", "")).replace("$", "/")
-        if not name:
+        # 只收录同步来的镜像：首段必须是仓库域名（docker.io、ghcr.io…），且已设为公开。
+        # 命名空间里自己推送的私有 / 业务镜像（无域名前缀）绝不能出现在公开清单里。
+        host = name.split("/", 1)[0]
+        if "/" not in name or not ("." in host or ":" in host) or not r.get("is_public"):
             continue
         tags = sorted(r.get("tags") or [], reverse=True)
         items.append({
@@ -90,10 +93,8 @@ def main():
         for it in groups[reg]:
             shown = it["tags"][:8]
             tags = " ".join(f"`{t}`" for t in shown) + (f" 等 {len(it['tags'])} 个" if len(it["tags"]) > 8 else "")
-            lock = "" if it["public"] else " 🔒"
-            lines.append(f"| `{it['source']}`{lock} | {tags} | {human(it['size'])} | {it['downloads']} | {it['updated']} |")
+            lines.append(f"| `{it['source']}` | {tags} | {human(it['size'])} | {it['downloads']} | {it['updated']} |")
         lines.append("")
-    lines += ["🔒 表示该仓库未设为公开，拉取前需要 `docker login`。", ""]
     with open("IMAGES.md", "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     print(f"{len(items)} images, {ntags} tags")
