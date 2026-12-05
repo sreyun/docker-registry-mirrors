@@ -11,7 +11,7 @@
     "jdk-17.0.13-2B11__OpenJDK17U-jre_aarch64_linux_hotspot_17.0.13_11.tar.gz"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 2,
    "size": 91515457,
    "updated": "2026-12-05"
   },
@@ -24,7 +24,7 @@
     "jdk8u514-b01__OpenJDK8U-jdk_aarch64_linux_hotspot_8u514b01.tar.gz"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 3,
    "size": 206248778,
    "updated": "2026-12-05"
   },
@@ -36,7 +36,7 @@
     "2.4.3__nacos-server-2.4.3.tar.gz"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 1,
    "size": 153428912,
    "updated": "2026-12-05"
   },
@@ -49,7 +49,7 @@
     "v1.4.8__btop-aarch64-unknown-linux-musl.tar.gz"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 2,
    "size": 2041425,
    "updated": "2026-12-05"
   },
@@ -62,7 +62,7 @@
     "v5.8.0__docker-compose-linux-aarch64"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 2,
    "size": 66597578,
    "updated": "2026-12-05"
   },
@@ -79,7 +79,7 @@
     "v5.8.9__emqx-5.8.9-el8-amd64.tar.gz"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 2,
    "size": 433223053,
    "updated": "2026-12-05"
   },
@@ -104,7 +104,7 @@
     "jq-1.8.2__jq-linux-amd64"
    ],
    "public": true,
-   "downloads": 8,
+   "downloads": 10,
    "size": 2267914,
    "updated": "2026-12-05"
   },
@@ -117,7 +117,7 @@
     "RELEASE.2025-08-13T08-35-41Z__mc.linux-amd64.RELEASE.2025-08-13T08-35-41Z"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 1,
    "size": 59240820,
    "updated": "2026-12-05"
   },
@@ -130,7 +130,7 @@
     "RELEASE.2022-05-26T05-48-41Z__minio.linux-amd64.RELEASE.2022-05-26T05-48-41Z"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 1,
    "size": 188956676,
    "updated": "2026-12-05"
   },
@@ -143,7 +143,7 @@
     "v2.3.7__mongosh-2.3.7-linux-arm64.tgz"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 1,
    "size": 162967347,
    "updated": "2026-12-05"
   },
@@ -193,7 +193,7 @@
     "v1.13.1__node_exporter-1.13.1.linux-amd64.tar.gz"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 1,
    "size": 25380295,
    "updated": "2026-12-05"
   },
@@ -206,8 +206,34 @@
     "v3.16.0__prometheus-3.16.0.linux-amd64.tar.gz"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 2,
    "size": 217491595,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/sreyun/docker-registry-mirrors",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/sreyun/docker-registry-mirrors",
+   "tags": [
+    "v1.1.0__swr-mirror_1.1.0_x86_64.apk",
+    "v1.1.0__swr-mirror_1.1.0_windows_arm64.zip",
+    "v1.1.0__swr-mirror_1.1.0_windows_arm64.msi",
+    "v1.1.0__swr-mirror_1.1.0_windows_amd64.zip",
+    "v1.1.0__swr-mirror_1.1.0_windows_amd64.msi",
+    "v1.1.0__swr-mirror_1.1.0_linux_arm64.tar.gz",
+    "v1.1.0__swr-mirror_1.1.0_linux_amd64.tar.gz",
+    "v1.1.0__swr-mirror_1.1.0_darwin_arm64.tar.gz",
+    "v1.1.0__swr-mirror_1.1.0_darwin_amd64.tar.gz",
+    "v1.1.0__swr-mirror_1.1.0_arm64.deb",
+    "v1.1.0__swr-mirror_1.1.0_amd64.deb",
+    "v1.1.0__swr-mirror_1.1.0_aarch64.apk",
+    "v1.1.0__swr-mirror-1.1.0-1.x86_64.rpm",
+    "v1.1.0__swr-mirror-1.1.0-1.aarch64.rpm",
+    "v1.1.0__checksums.txt"
+   ],
+   "public": true,
+   "downloads": 4,
+   "size": 41381116,
    "updated": "2026-12-05"
   },
   {
@@ -219,7 +245,7 @@
     "c1899de289a04d12100db370d81485cdf75e47ca"
    ],
    "public": true,
-   "downloads": 12,
+   "downloads": 22,
    "size": 1519207673,
    "updated": "2026-12-05"
   },
@@ -366,8 +392,20 @@
     "1.36"
    ],
    "public": true,
-   "downloads": 8,
+   "downloads": 16,
    "size": 34577045,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "image",
+   "source": "docker.io/library/mysql",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/mysql",
+   "tags": [
+    "5.7.44"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 149454671,
    "updated": "2026-12-05"
   },
   {
@@ -483,7 +521,7 @@
     "latest"
    ],
    "public": true,
-   "downloads": 2,
+   "downloads": 5,
    "size": 50354234388,
    "updated": "2026-12-05"
   },
@@ -567,7 +605,7 @@
     "135m"
    ],
    "public": true,
-   "downloads": 4,
+   "downloads": 7,
    "size": 91739413,
    "updated": "2026-12-05"
   }
