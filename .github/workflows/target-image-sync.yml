@@ -57,9 +57,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq skopeo
           curl -fsSL --retry 3 -o /tmp/hcloud.tar.gz https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/huaweicloud-cli-linux-amd64.tar.gz
-          sudo tar xf /tmp/hcloud.tar.gz -C /usr/local/bin hcloud
+          sudo tar xf /tmp/hcloud.tar.gz -C /usr/local/bin hcloud --no-same-owner
+          sudo chmod 0755 /usr/local/bin/hcloud   # 包内权限只给 root，普通用户无法执行
           rm -f /tmp/hcloud.tar.gz
           skopeo --version
+          hcloud version 2>/dev/null | head -1 || true
 
       - name: 登录 SWR
         if: steps.prep.outputs.allowed == 'true'

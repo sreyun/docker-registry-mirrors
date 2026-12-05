@@ -144,9 +144,9 @@ set_public() { # SWR 仓库名：去掉标签 / 摘要，/ 编码为 %24
 }
 
 sync() {
-  local tmp ok=0 fail=0 multi=${MULTI_ARCH:-all} report=""
-  tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp" "$HOME/.hcloud"' EXIT
+  local ok=0 fail=0 multi=${MULTI_ARCH:-all} report=""
+  tmp=$(mktemp -d) # 全局变量：EXIT trap 在函数返回后执行，读不到 local
+  trap 'rm -rf "${tmp:-}" "$HOME/.hcloud"' EXIT
   local region
   region=$(printf '%s' "$REGISTRY" | sed -nE 's#^swr\.([a-z0-9-]+)\..*#\1#p')
   hcloud configure set --cli-profile=default --cli-lang=en --cli-mode=AKSK --cli-region="${region:-cn-east-3}" \
