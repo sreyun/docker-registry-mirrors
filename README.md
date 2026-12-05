@@ -24,6 +24,7 @@
 
 - [它是怎么工作的](#-它是怎么工作的)
 - [快速开始：拉取已同步的镜像](#-快速开始拉取已同步的镜像)
+- [命令行工具 swr-mirror](#-命令行工具-swr-mirror)
 - [请求同步新镜像](#-请求同步新镜像)
 - [Ollama 模型](#-ollama-模型)
 - [HuggingFace 模型（vLLM）](#-huggingface-模型vllm)
@@ -71,6 +72,41 @@ docker tag  swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:la
 ```
 
 > 🔎 **是否已同步？** 打开 [已同步清单 IMAGES.md](IMAGES.md)（镜像、Ollama / HuggingFace 模型、文件），按 `Ctrl + F` 搜索（清单从 SWR 自动生成，每次同步后刷新）；没有就按下一节提交。脚本 / 工具可以读取机器可读版 [images.json](images.json)。
+
+---
+
+## 🧰 命令行工具 swr-mirror
+
+一个不依赖任何运行环境的单文件程序，把下载镜像、模型、文件和提交同步请求都集中到一个命令里，Windows / Linux / macOS 通用。
+
+**安装**
+
+```powershell
+# Windows（无需管理员权限，装到用户目录并加入 PATH）
+irm https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/install.ps1 | iex
+```
+
+```bash
+# Linux / macOS（装到 /usr/local/bin）
+curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/install.sh | bash
+```
+
+安装脚本优先从国内镜像仓库下载，并校验 sha256。也可以在 [Releases](https://github.com/sreyun/docker-registry-mirrors/releases) 下载安装包：Windows 的 `.msi`（安装到 Program Files 并加入系统 PATH）或 `.zip`，Linux 的 `.deb` / `.rpm` / `.apk`，以及各平台的 `.tar.gz`。
+
+**用法**
+
+| 命令 | 作用 |
+|------|------|
+| `swr-mirror image nginx:1.27` | 拉取已同步的镜像并改回原名（自动选择 docker / podman / nerdctl） |
+| `swr-mirror ollama qwen3:0.6b` | 下载 Ollama 模型到本机模型目录，之后直接 `ollama run` |
+| `swr-mirror hf Qwen/Qwen3-0.6B` | 下载 HuggingFace 模型目录（多文件并行、断点续传），之后直接 `vllm serve` |
+| `swr-mirror file <GitHub Release 地址>` | 下载已同步的 Release 文件 |
+| `swr-mirror search vllm` | 搜索已同步的镜像、模型与文件 |
+| `swr-mirror request <名称或地址>...` | 在浏览器中打开已填好标题的同步请求，自动选择模板 |
+
+- 下载前会先检查是否已同步，没有时会提示用 `swr-mirror request` 提交同步请求。
+- `--mirror <域名>/<命名空间>`（或环境变量 `SWR_MIRROR`）切换到你 Fork 后自己的镜像仓库。认证走标准 Registry 流程，不绑定华为云。
+- 下面各节里的 `curl ... | bash` 脚本仍然可用，适合不想安装程序的场景。
 
 ---
 
@@ -242,6 +278,11 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 | `tools/ollama-pull.sh` | 客户端：从 SWR 下载 Ollama 模型到本机 |
 | `tools/file-pull.sh` | 客户端：从 SWR 下载已同步的 GitHub Release 文件 |
 | `tools/hf-pull.sh` | 客户端：从 SWR 下载 HuggingFace 模型并还原成模型目录 |
+| `cmd/swr-mirror/`、`internal/` | 命令行工具 swr-mirror（Go，仅依赖标准库） |
+| `.goreleaser.yaml`、`packaging/windows/` | 打包配置：zip / tar.gz / deb / rpm / apk 与 MSI |
+| `.github/workflows/release.yml` | 推送 `v*` 标签时构建并发布安装包，同步到国内镜像仓库 |
+| `.github/workflows/go-ci.yml` | Go 代码的 vet、测试与交叉编译检查 |
+| `tools/install.sh`、`tools/install.ps1` | 一行命令安装 swr-mirror |
 | `dockerproxy/` | 自建实时镜像代理的部署文档 |
 
 ---

@@ -1,0 +1,193 @@
+// swr-mirror：从华为云 SWR 等国内镜像仓库获取已同步的容器镜像、Ollama / HuggingFace 模型与 GitHub Release 文件。
+//
+// 同步请求通过 GitHub Issue 提交（swr-mirror request），本工具负责在国内下载。
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+)
+
+// 由 GoReleaser 通过 -ldflags 注入
+var (
+	version = "dev"
+	commit  = "none"
+)
+
+const (
+	defaultRepo  = "sreyun/docker-registry-mirrors"
+	envMirror    = "SWR_MIRROR"
+	envRepo      = "SWR_MIRROR_REPO"
+	envIndexURL  = "SWR_MIRROR_INDEX"
+	issueBaseURL = "https://github.com/%s/issues/new"
+)
+
+// 预置的镜像仓库：<域名>/<命名空间>
+var mirrorPresets = map[string]string{
+	"huawei": "swr.cn-east-3.myhuaweicloud.com/sreyun",
+}
+
+type command struct {
+	name    string
+	args    string
+	summary string
+	run     func(args []string) error
+}
+
+var commands []command
+
+func init() {
+	commands = []command{
+		{"image", "<镜像>...", "拉取已同步的容器镜像并改回原名（docker / podman / nerdctl）", runImage},
+		{"ollama", "<模型[:标签]>", "下载 Ollama 模型到本机模型目录，之后直接 ollama run", runOllama},
+		{"hf", "<组织/模型[@版本]>", "下载 HuggingFace 模型目录，之后可直接 vllm serve", runHF},
+		{"file", "<GitHub Release 下载地址>", "下载已同步的 GitHub Release 文件", runFile},
+		{"search", "[关键字]", "搜索已同步的镜像、模型与文件", runSearch},
+		{"request", "<名称或地址>...", "在浏览器中打开同步请求（GitHub Issue）", runRequest},
+		{"version", "", "显示版本", func([]string) error {
+			fmt.Printf("swr-mirror %s (%s) %s/%s\n", version, commit, runtime.GOOS, runtime.GOARCH)
+			return nil
+		}},
+	}
+}
+
+func usage() {
+	fmt.Fprintf(os.Stderr, `swr-mirror %s：国内快速获取海外容器镜像、模型与文件
+
+用法：swr-mirror <命令> [参数] [选项]
+
+命令：
+`, version)
+	for _, c := range commands {
+		fmt.Fprintf(os.Stderr, "  %-8s %-26s %s\n", c.name, c.args, c.summary)
+	}
+	fmt.Fprintf(os.Stderr, `
+通用选项：
+  --mirror <名称或地址>  镜像仓库，预置 huawei，或写成 <域名>/<命名空间>（环境变量 %s）
+
+示例：
+  swr-mirror image nginx:1.27
+  swr-mirror ollama qwen3:0.6b
+  swr-mirror hf Qwen/Qwen3-0.6B
+  swr-mirror file https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64
+  swr-mirror search vllm
+  swr-mirror request vllm/vllm-openai:latest
+
+还没同步的内容，用 swr-mirror request 提交同步请求。项目主页：https://github.com/%s
+`, envMirror, repoName())
+}
+
+func main() {
+	// 允许把 --mirror 写在命令前：swr-mirror --mirror huawei image nginx
+	for len(os.Args) >= 2 && strings.HasPrefix(os.Args[1], "--mirror") {
+		if v, ok := strings.CutPrefix(os.Args[1], "--mirror="); ok {
+			os.Setenv(envMirror, v)
+			os.Args = append(os.Args[:1], os.Args[2:]...)
+		} else if os.Args[1] == "--mirror" && len(os.Args) >= 3 {
+			os.Setenv(envMirror, os.Args[2])
+			os.Args = append(os.Args[:1], os.Args[3:]...)
+		} else {
+			break
+		}
+	}
+	if len(os.Args) < 2 || os.Args[1] == "-h" || os.Args[1] == "--help" || os.Args[1] == "help" {
+		usage()
+		if len(os.Args) < 2 {
+			os.Exit(2)
+		}
+		return
+	}
+	if os.Args[1] == "--version" || os.Args[1] == "-v" {
+		os.Args[1] = "version"
+	}
+	for _, c := range commands {
+		if c.name == os.Args[1] {
+			if err := c.run(os.Args[2:]); err != nil {
+				if !errors.Is(err, flag.ErrHelp) {
+					fmt.Fprintln(os.Stderr, "错误："+err.Error())
+				}
+				os.Exit(1)
+			}
+			return
+		}
+	}
+	fmt.Fprintf(os.Stderr, "未知命令：%s\n\n", os.Args[1])
+	usage()
+	os.Exit(2)
+}
+
+// flags 是各子命令共用的选项集合。
+type flags struct {
+	*flag.FlagSet
+	mirror string
+}
+
+func newFlags(name, args, summary string) *flags {
+	f := &flags{FlagSet: flag.NewFlagSet(name, flag.ContinueOnError)}
+	f.StringVar(&f.mirror, "mirror", os.Getenv(envMirror), "镜像仓库：预置 huawei，或 <域名>/<命名空间>")
+	f.Usage = func() {
+		fmt.Fprintf(os.Stderr, "%s\n\n用法：swr-mirror %s %s [选项]\n\n选项：\n", summary, name, args)
+		f.PrintDefaults()
+	}
+	return f
+}
+
+// parse 允许选项与位置参数交错出现（标准库 flag 遇到第一个位置参数就停止解析）。
+func (f *flags) parse(args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := f.Parse(args); err != nil {
+			return nil, err
+		}
+		args = f.Args()
+		if len(args) == 0 {
+			return pos, nil
+		}
+		if args[0] == "--" {
+			return append(pos, args[1:]...), nil
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+}
+
+// mirrorTarget 解析 --mirror，返回仓库域名与命名空间。
+func (f *flags) mirrorTarget() (host, namespace string, err error) {
+	m := strings.TrimSpace(f.mirror)
+	if m == "" {
+		m = "huawei"
+	}
+	if p, ok := mirrorPresets[strings.ToLower(m)]; ok {
+		m = p
+	}
+	m = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(m, "https://"), "http://"), "/")
+	host, namespace, ok := strings.Cut(m, "/")
+	if !ok || host == "" || namespace == "" {
+		return "", "", fmt.Errorf("--mirror 格式应为 <域名>/<命名空间> 或预置名称（%s）", presetNames())
+	}
+	return host, namespace, nil
+}
+
+func presetNames() string {
+	var n []string
+	for k := range mirrorPresets {
+		n = append(n, k)
+	}
+	return strings.Join(n, "、")
+}
+
+func repoName() string {
+	if r := os.Getenv(envRepo); r != "" {
+		return r
+	}
+	return defaultRepo
+}
+
+// notSynced 生成"尚未同步"的提示。
+func notSynced(what, requestArg string) error {
+	return fmt.Errorf("镜像仓库里还没有 %s。\n  提交同步请求：swr-mirror request %s\n  同步完成后重新运行本命令即可", what, requestArg)
+}

@@ -1,0 +1,30 @@
+<!-- swr-mirror 的 MSI 安装包（WiX v5）：安装到 Program Files，并把安装目录加入系统 PATH -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="swr-mirror"
+           Manufacturer="sreyun"
+           Version="$(var.Version)"
+           UpgradeCode="6F3D2B1A-8C4E-4E7A-9B2D-5A1C3E7F9D20"
+           Scope="perMachine"
+           Compressed="yes">
+    <SummaryInformation Description="国内快速获取海外容器镜像、模型与文件" />
+    <MajorUpgrade DowngradeErrorMessage="已经安装了更新版本的 swr-mirror。" />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/sreyun/docker-registry-mirrors" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="swr-mirror" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="MainComponents" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="2C8E5A41-7D3B-4F6E-A1C9-8B4D2E6F0A13">
+        <File Id="SwrMirrorExe" Source="$(var.Exe)" Name="swr-mirror.exe" KeyPath="yes" />
+        <File Id="LicenseFile" Source="$(var.License)" Name="LICENSE.txt" />
+        <Environment Id="AddToPath" Name="PATH" Value="[INSTALLFOLDER]" Permanent="no" Part="last" Action="set" System="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="swr-mirror">
+      <ComponentGroupRef Id="MainComponents" />
+    </Feature>
+  </Package>
+</Wix>

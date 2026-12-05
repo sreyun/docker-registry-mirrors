@@ -1,0 +1,111 @@
+name: Release
+
+# 发布 swr-mirror 命令行工具：
+#   推送 v* 标签   → 构建全部安装包并上传到 GitHub Release，再同步一份到国内镜像仓库
+#   手动运行       → 试打包（snapshot），产物只作为本次运行的附件，不发布
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write # 创建 Release、上传附件
+  actions: write  # 触发 file-sync 工作流，把安装包同步到国内
+
+jobs:
+  goreleaser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: 测试
+        run: |
+          go vet ./...
+          go test ./...
+
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: ${{ github.event_name == 'push' && 'release --clean' || 'release --snapshot --clean' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.apk
+            dist/checksums.txt
+            dist/metadata.json
+
+  msi:
+    needs: goreleaser
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      # WiX v5（MS-RL 开源许可）；v6 起改为需要接受额外 EULA，这里固定在 v5
+      - name: 生成 MSI
+        shell: pwsh
+        run: |
+          $ver = (Get-Content dist/metadata.json | ConvertFrom-Json).version
+          $msiVer = ($ver -split '-')[0]   # MSI 版本号只能是数字
+          dotnet tool install --global wix --version 5.0.2
+          foreach ($a in @(@{ go = 'amd64'; wix = 'x64' }, @{ go = 'arm64'; wix = 'arm64' })) {
+            $dir = "build/$($a.go)"
+            Expand-Archive "dist/swr-mirror_${ver}_windows_$($a.go).zip" -DestinationPath $dir -Force
+            $msi = "dist/swr-mirror_${ver}_windows_$($a.go).msi"
+            wix build packaging/windows/swr-mirror.wxs -arch $a.wix -d Version=$msiVer -d Exe="$dir/swr-mirror.exe" -d License=LICENSE -o $msi
+            if ($LASTEXITCODE) { exit 1 }
+            $hash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+            # 追加到 checksums.txt，保持 LF 换行，与 GoReleaser 生成的格式一致
+            [IO.File]::AppendAllText("$PWD/dist/checksums.txt", "$hash  $(Split-Path $msi -Leaf)`n")
+          }
+          Get-Content dist/checksums.txt
+
+      - name: 上传到 Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" dist/*.msi dist/checksums.txt --clobber
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msi
+          path: |
+            dist/*.msi
+            dist/checksums.txt
+
+  mirror:
+    if: github.event_name == 'push'
+    needs: msi
+    runs-on: ubuntu-latest
+    steps:
+      # 复用 File Sync：把 Release 附件同步到国内镜像仓库，install.sh / install.ps1 优先从那里下载
+      - name: 同步安装包到国内镜像仓库
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].url' > urls.txt
+          cat urls.txt
+          # File Sync 每次最多 10 个文件，分批触发
+          xargs -n 10 < urls.txt | while read -r batch; do
+            gh workflow run file-sync.yml -R "$GITHUB_REPOSITORY" -f urls="$batch" < /dev/null
+          done

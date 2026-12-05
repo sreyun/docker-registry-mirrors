@@ -1,0 +1,30 @@
+name: Go CI
+
+# swr-mirror 命令行工具：vet、单元测试、各平台交叉编译
+on:
+  push:
+    branches: [main]
+    paths: ['**.go', 'go.mod', '.goreleaser.yaml', '.github/workflows/go-ci.yml']
+  pull_request:
+    paths: ['**.go', 'go.mod', '.goreleaser.yaml', '.github/workflows/go-ci.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: 交叉编译
+        run: |
+          for t in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/swr-mirror && echo "ok $t"
+          done

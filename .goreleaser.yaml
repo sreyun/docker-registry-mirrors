@@ -1,0 +1,52 @@
+# 发布 swr-mirror 命令行工具：Windows zip、Linux deb / rpm / apk、macOS / Linux tar.gz
+# 推送 v* 标签时由 .github/workflows/release.yml 运行；MSI 在该工作流的 Windows 任务中另行生成
+version: 2
+project_name: swr-mirror
+
+builds:
+  - id: swr-mirror
+    main: ./cmd/swr-mirror
+    binary: swr-mirror
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, windows, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .ShortCommit }}
+
+archives:
+  - id: default
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+
+nfpms:
+  - id: packages
+    package_name: swr-mirror
+    file_name_template: "{{ .ConventionalFileName }}"
+    vendor: sreyun
+    homepage: https://github.com/sreyun/docker-registry-mirrors
+    maintainer: sreyun <sreyun@users.noreply.github.com>
+    description: 国内快速获取海外容器镜像、Ollama / HuggingFace 模型与 GitHub Release 文件
+    license: MIT
+    formats: [deb, rpm, apk]
+    bindir: /usr/bin
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+changelog:
+  use: github-native
+
+release:
+  # 已手动创建并写好说明的 Release 只追加附件，不覆盖说明
+  mode: keep-existing
