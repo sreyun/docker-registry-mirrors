@@ -1,14 +1,16 @@
 # 🐳 Docker Registry Mirrors
 
-> **海外容器镜像 → 华为云 SWR 同步服务**：提一个 Issue，几分钟后即可在国内高速、免登录拉取 Docker Hub / GHCR / GCR / Quay / registry.k8s.io 等仓库的镜像。
+> **海外资源 → 华为云 SWR 同步服务**：提一个 Issue，几分钟后即可在国内高速、免登录获取：
 >
-> 🤖 **AI 开发者友好**：vLLM、PyTorch、CUDA、Ollama 等大体积 AI 镜像同样适用，支持多架构。
+> - 🐳 **容器镜像**：Docker Hub / GHCR / GCR / Quay / registry.k8s.io 等，支持多架构
+> - 🦙 **Ollama 模型**：qwen3、gpt-oss、deepseek-r1 等，一行命令下载后直接 `ollama run`
+> - 📦 **GitHub Release 文件**：kubectl 插件、k9s、各种 CLI 工具的安装包
 
 <div align="center">
 
 [![GitHub stars](https://img.shields.io/github/stars/sreyun/docker-registry-mirrors?style=for-the-badge&logo=github)](https://github.com/sreyun/docker-registry-mirrors/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/sreyun/docker-registry-mirrors?style=for-the-badge&logo=github)](https://github.com/sreyun/docker-registry-mirrors/network/members)
-[![Synced images](https://img.shields.io/github/issues-search/sreyun/docker-registry-mirrors?query=label%3A%22sync%20image%20succeeded%22&style=for-the-badge&label=已同步&color=success)](https://github.com/sreyun/docker-registry-mirrors/issues?q=label%3A%22sync+image+succeeded%22)
+[![Synced](https://img.shields.io/github/issues-search/sreyun/docker-registry-mirrors?query=label%3A%22sync%20image%20succeeded%22%2C%22sync%20file%20succeeded%22&style=for-the-badge&label=已同步&color=success)](IMAGES.md)
 [![License](https://img.shields.io/github/license/sreyun/docker-registry-mirrors?style=for-the-badge&color=blue)](LICENSE)
 [![GitHub Sponsors](https://img.shields.io/badge/Sponsor-%E2%9D%A4%EF%B8%8F-EA4AAA?style=for-the-badge&logo=github-sponsors)](https://github.com/sponsors/sreyun)
 [![YouTube](https://img.shields.io/badge/YouTube-%E2%96%B6%EF%B8%8F-FF0000?style=for-the-badge&logo=youtube)](https://youtube.com/@sreyun-dev)
@@ -22,6 +24,8 @@
 - [它是怎么工作的](#-它是怎么工作的)
 - [快速开始：拉取已同步的镜像](#-快速开始拉取已同步的镜像)
 - [请求同步新镜像](#-请求同步新镜像)
+- [Ollama 模型](#-ollama-模型)
+- [GitHub Release 文件](#-github-release-文件)
 - [在 Kubernetes / Compose 中使用](#-在-kubernetes--compose-中使用)
 - [Fork 部署你自己的同步服务](#-fork-部署你自己的同步服务)
 - [自建实时镜像代理](#-自建实时镜像代理)
@@ -64,7 +68,7 @@ docker pull swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:la
 docker tag  swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:latest vllm/vllm-openai:latest
 ```
 
-> 🔎 **镜像是否已同步？** 打开 [已同步镜像清单 IMAGES.md](IMAGES.md)，按 `Ctrl + F` 搜索镜像名（清单从 SWR 自动生成，每次同步后刷新）；没有就按下一节提交。脚本 / 工具可以读取机器可读版 [images.json](images.json)。
+> 🔎 **是否已同步？** 打开 [已同步清单 IMAGES.md](IMAGES.md)（镜像、模型、文件），按 `Ctrl + F` 搜索（清单从 SWR 自动生成，每次同步后刷新）；没有就按下一节提交。脚本 / 工具可以读取机器可读版 [images.json](images.json)。
 
 ---
 
@@ -104,6 +108,51 @@ gh workflow run target-image-sync.yml -R sreyun/docker-registry-mirrors \
 
 ---
 
+## 🦙 Ollama 模型
+
+模型和镜像走同一个 [Sync Image 模板](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml)，标题写模型地址即可：
+
+```
+registry.ollama.ai/library/qwen3:0.6b
+```
+
+也可以直接粘贴网页地址 `ollama.com/library/qwen3:0.6b`，官方模型省略 `library/` 也行。
+
+同步完成后在国内下载并运行：
+
+```bash
+curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/ollama-pull.sh | bash -s -- qwen3:0.6b
+ollama run qwen3:0.6b
+```
+
+- 脚本用 `curl` 匿名下载模型文件，校验 sha256 后放进本机 Ollama 模型目录（`$OLLAMA_MODELS` 或 `~/.ollama/models`），模型名、摘要都和官方一致。
+- Ollama 以 Linux 服务运行时，模型目录在 `/usr/share/ollama/.ollama/models` 且归 `ollama` 用户所有，请用 `sudo -u ollama bash -s -- qwen3:0.6b` 代替上面的 `bash -s -- qwen3:0.6b`。
+- 为什么不能直接 `ollama pull swr...`：Ollama 客户端换取 token 时会带上自己的签名，SWR 不认，会返回 401。
+
+---
+
+## 📦 GitHub Release 文件
+
+国内下载 `github.com/.../releases/download/...` 很慢，可以用 [Sync File 模板](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml) 同步，标题写下载地址（一次最多 10 个，单个不超过 2 GiB）：
+
+```
+https://github.com/derailed/k9s/releases/download/v0.32.5/k9s_Linux_amd64.tar.gz
+```
+
+同步完成后，把原来的下载地址交给脚本即可：
+
+```bash
+curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/file-pull.sh | \
+  bash -s -- https://github.com/derailed/k9s/releases/download/v0.32.5/k9s_Linux_amd64.tar.gz
+```
+
+- 文件以 OCI 制品存放在 `swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/<用户>/<仓库>:<标签>__<文件名>`，脚本会校验 sha256。
+- 不想用脚本也可以：机器人回复里附有纯 `curl` 命令，或者用 `oras pull`。
+- 维护者手动批量同步：`gh workflow run file-sync.yml -R sreyun/docker-registry-mirrors -f urls='<地址1> <地址2>'`。
+- pip / npm / apt / Maven 等包请直接用国内现成的源，例如 [清华 TUNA](https://mirrors.tuna.tsinghua.edu.cn/)、[阿里云](https://developer.aliyun.com/mirror/)、[中科大](https://mirrors.ustc.edu.cn/)。
+
+---
+
 ## ☸️ 在 Kubernetes / Compose 中使用
 
 ```yaml
@@ -137,21 +186,26 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
    | `NAMESPACE` | Secret | SWR 组织名，如 `sreyun` |
    | `ALLOW_PUBLIC_SYNC` | Variable（可选） | 设为 `true` 允许任何人通过 Issue 触发同步 |
 
-3. 在 **Issues → Labels** 中创建标签 `sync image`、`sync image succeeded`、`sync image failure`。
+3. 在 **Issues → Labels** 中创建标签 `sync image`、`sync image succeeded`、`sync image failure`，以及文件同步用的 `sync file`、`sync file succeeded`、`sync file failure`。
 4. 用 Sync Image 模板提一个 Issue 测试。
 
 **仓库结构**
 
 | 路径 | 作用 |
 |------|------|
-| `.github/workflows/target-image-sync.yml` | Issue / `/retry` 评论 / 手动触发的镜像同步工作流 |
+| `.github/workflows/target-image-sync.yml` | 镜像与 Ollama 模型同步（Issue / `/retry` 评论 / 手动触发） |
+| `.github/workflows/file-sync.yml` | GitHub Release 文件同步（Issue / `/retry` 评论 / 手动触发） |
 | `.github/workflows/update-index.yml` | 同步完成后从 SWR 生成 `IMAGES.md` 与 `images.json` |
-| `.github/scripts/sync-image.sh` | 镜像名校验、权限判断、skopeo 复制、设为公开、回复结果 |
+| `.github/scripts/sync-image.sh` | 镜像名校验、skopeo / oras 复制、设为公开、回复结果 |
+| `.github/scripts/sync-file.sh` | 下载地址校验、下载并 oras push、回复下载命令 |
+| `.github/scripts/common.sh` | 两个同步脚本共用的回复、权限、关闭 issue 等函数 |
 | `.github/scripts/swr-login.sh` | 由 AK/SK 计算 SWR 长期登录凭据并登录 |
 | `.github/scripts/manifest_info.py` | 解析架构列表与镜像大小，用于回复 |
-| `.github/scripts/build-index.py` | 调用 SWR API 生成已同步镜像清单 |
-| `.github/scripts/install-tools.sh` | 安装 skopeo 与华为云 CLI |
+| `.github/scripts/build-index.py` | 调用 SWR API 生成已同步清单（只收录同步来的公开内容） |
+| `.github/scripts/install-tools.sh` | 安装 skopeo、oras（校验 sha256）与华为云 CLI |
 | `.github/workflows/ks-v4.1.3-sync.yml` | KubeSphere v4.1.3 全套镜像的批量同步（手动触发） |
+| `tools/ollama-pull.sh` | 客户端：从 SWR 下载 Ollama 模型到本机 |
+| `tools/file-pull.sh` | 客户端：从 SWR 下载已同步的 GitHub Release 文件 |
 | `dockerproxy/` | 自建实时镜像代理的部署文档 |
 
 ---

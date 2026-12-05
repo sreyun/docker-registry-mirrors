@@ -1,9 +1,9 @@
 name: Update Image Index
 
-# 从 SWR 读取已同步的镜像，更新仓库根目录的 IMAGES.md 与 images.json
+# 从 SWR 读取已同步的镜像、模型与文件，更新仓库根目录的 IMAGES.md 与 images.json
 on:
   workflow_run:
-    workflows: [Target Sync Image]
+    workflows: [Target Sync Image, File Sync]
     types: [completed]
   schedule:
     - cron: '0 20 * * *' # 每天北京时间 04:00 兜底刷新
@@ -50,8 +50,8 @@ jobs:
             echo "清单无变化"; exit 0
           fi
           if git cat-file -e HEAD:images.json 2>/dev/null &&
-             diff <(git show HEAD:images.json | jq -S '[.images[] | {source, tags, public}]') \
-                  <(jq -S '[.images[] | {source, tags, public}]' images.json) >/dev/null; then
+             diff <(git show HEAD:images.json | jq -S '[.images[] | {kind, source, tags}]') \
+                  <(jq -S '[.images[] | {kind, source, tags}]' images.json) >/dev/null; then
             echo "镜像与标签无变化，跳过提交"; exit 0
           fi
           git config user.name "github-actions[bot]"

@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# sync-image.sh / sync-file.sh 共用的函数。使用前需设置 LABEL（如 "sync image"）与 KIND（如 "镜像"）。
+# shellcheck disable=SC2034  # 部分变量由引用方使用
+
+REPO=${GITHUB_REPOSITORY:?}
+RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${REPO}/actions/runs/${GITHUB_RUN_ID:-0}"
+ISSUE=${ISSUE_NUMBER:-}
+TOOLS_URL="https://cdn.jsdelivr.net/gh/${REPO}@main/tools" # jsDelivr 国内一般可访问
+
+say() { # 回复到 issue；同时写入运行摘要（手动触发时在 Actions 页面查看）
+  local msg=$1
+  if [ -n "$ISSUE" ]; then printf '%s\n' "$msg" | gh issue comment "$ISSUE" -R "$REPO" --body-file - >/dev/null || true; fi
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n\n' "$msg" >> "$GITHUB_STEP_SUMMARY"; fi
+  printf '%s\n' "$msg"
+}
+
+close_issue() { # $1 = succeeded | failure
+  [ -n "$ISSUE" ] || return 0
+  if [ "$1" = succeeded ]; then
+    gh issue edit "$ISSUE" -R "$REPO" --add-label "$LABEL succeeded" >/dev/null || true
+    gh issue close "$ISSUE" -R "$REPO" --reason completed >/dev/null || true
+  else
+    gh issue edit "$ISSUE" -R "$REPO" --add-label "$LABEL failure" >/dev/null || true
+    gh issue close "$ISSUE" -R "$REPO" --reason "not planned" >/dev/null || true
+  fi
+}
+
+out() { [ -n "${GITHUB_OUTPUT:-}" ] && printf '%s\n' "$1" >> "$GITHUB_OUTPUT" || true; }
+
+# 用户输入中可能有反引号等字符：回显到 Markdown 前去掉，避免破坏格式
+clean() { printf '%s' "$1" | tr -d '`\r\n' | cut -c1-200; }
+
+human() { awk -v b="$1" 'BEGIN{ if (b >= 1073741824) printf "%.1f GB", b/1073741824; else if (b >= 1048576) printf "%.0f MB", b/1048576; else printf "%d KB", b/1024 }'; }
+
+# 权限判断；不允许时回复并输出 allowed=false，返回 1。允许且是评论重试时，重新打开 issue 并清掉上次的结果标签。
+check_access() {
+  local event=${GITHUB_EVENT_NAME:-}
+  [ "$event" = issues ] || [ "$event" = issue_comment ] || return 0
+  case "${AUTHOR_ASSOC:-NONE}" in
+    OWNER | MEMBER | COLLABORATOR) ;;
+    *)
+      # 公开模式下，评论重试也只允许 issue 作者本人
+      if [ "${ALLOW_PUBLIC_SYNC:-false}" != true ] || [ "${IS_ISSUE_AUTHOR:-false}" != true ]; then
+        if [ "$event" = issue_comment ]; then
+          say "只有维护者（或公开模式下的 issue 作者）可以触发同步。"
+        else
+          say "感谢提交！为防止滥用，${KIND}同步目前只对仓库成员开放。可以在本 issue 下留言说明用途，维护者会评论 \`/sync\` 代为同步。"
+          close_issue failure
+        fi
+        out "allowed=false"
+        return 1
+      fi
+      ;;
+  esac
+  if [ "$event" = issue_comment ] && [ -n "$ISSUE" ]; then
+    gh issue reopen "$ISSUE" -R "$REPO" >/dev/null 2>&1 || true
+    gh issue edit "$ISSUE" -R "$REPO" --remove-label "$LABEL failure" --remove-label "$LABEL succeeded" >/dev/null 2>&1 || true
+  fi
+}
+
+# 把 SWR 仓库设为公开；参数是命名空间下的仓库名（不含标签），/ 编码为 %24
+set_public_repo() {
+  local resp
+  resp=$(hcloud SWR UpdateRepo --namespace="$NAMESPACE" --repository="${1//\//%24}" --is_public=true 2>&1 || true)
+  [ "$resp" = "{}" ]
+}
+
+hcloud_setup() {
+  local region
+  region=$(printf '%s' "$REGISTRY" | sed -nE 's#^swr\.([a-z0-9-]+)\..*#\1#p')
+  hcloud configure set --cli-profile=default --cli-lang=en --cli-mode=AKSK --cli-region="${region:-cn-east-3}" \
+    --cli-access-key="$HW_AK" --cli-secret-key="$HW_SK" --cli-agree-privacy-statement=true >/dev/null
+}
+
+# 回复汇总结果并关闭 issue；$1 报告 $2 成功数 $3 失败数
+finish() {
+  local report=$1 ok=$2 fail=$3 hint=""
+  if [ "$fail" -gt 0 ] && [ -n "$ISSUE" ]; then hint=$'\n\n'"> 修正 issue 标题后评论 \`/retry\` 即可重试。"; fi
+  say "$(printf '%s\n[运行详情](%s)%s' "$report" "$RUN_URL" "$hint")"
+  if [ "$fail" -eq 0 ] && [ "$ok" -gt 0 ]; then
+    close_issue succeeded
+  else
+    close_issue failure
+    exit 1
+  fi
+}
+
+failed() { # 意外失败（例如登录失败）：issue 仍未关闭时回复并关闭
+  [ -n "$ISSUE" ] || return 0
+  local state
+  state=$(gh issue view "$ISSUE" -R "$REPO" --json state --jq .state 2>/dev/null || echo OPEN)
+  [ "$state" = OPEN ] || return 0
+  say "同步失败（[运行详情](${RUN_URL})）。请确认${KIND}地址正确且公开可访问；可以修改 issue 标题后评论 \`/retry\` 重试。"
+  close_issue failure
+}

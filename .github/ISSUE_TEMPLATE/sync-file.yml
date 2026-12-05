@@ -1,0 +1,25 @@
+name: Sync File
+description: 同步 GitHub Release 附件到华为云 SWR（国内快速下载）。标题填下载地址，可用逗号或空格分隔多个
+title: "https://github.com/"
+labels:
+  - sync file
+body:
+  - type: markdown
+    attributes:
+      value: |
+        # ↑↑↑↑↑↑↑↑↑↑↑ 在标题填入 GitHub Release 附件的下载地址
+        格式：`https://github.com/<用户>/<仓库>/releases/download/<标签>/<文件名>`，例如：
+        - `https://github.com/derailed/k9s/releases/download/v0.32.5/k9s_Linux_amd64.tar.gz`
+        - `https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64`
+
+        一次最多 10 个文件，单个不超过 2 GiB。完成后自动回复下载命令；同步失败时修改标题后评论 `/retry` 即可重试。
+
+        > 为防止滥用，同步目前只对仓库成员开放；其他用户提交的 issue 会自动关闭，可在 issue 中留言请维护者代为同步。
+
+  - type: checkboxes
+    id: check
+    attributes:
+      label: 确认
+      options:
+        - label: 地址是公开可下载的 GitHub Release 附件
+          required: true

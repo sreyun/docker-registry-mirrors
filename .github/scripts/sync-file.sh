@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# 文件同步到华为云 SWR：把 GitHub Release 附件打包成 OCI 制品（oras push），国内可匿名 curl 下载。
+#
+#   prepare  校验下载地址并做权限判断（这一步拿不到任何华为云密钥）
+#   sync     下载、推送、设为公开、回复下载命令
+#   failed   工作流意外失败时回复并关闭 issue
+#
+# 存放位置：<REGISTRY>/<NAMESPACE>/files/github.com/<owner>/<repo>:<release 标签>__<文件名>
+# 安全约定同 sync-image.sh：外部输入只经环境变量读取，严格正则校验，sync 阶段再校验一次。
+set -euo pipefail
+
+LABEL="sync file"
+KIND="文件"
+# shellcheck source=common.sh
+source "$(dirname "$0")/common.sh"
+
+MAX_FILES=10
+MAX_BYTES=$((2 * 1024 * 1024 * 1024)) # 单个文件上限 2 GiB
+ARTIFACT_TYPE=application/vnd.sreyun.file.v1
+
+# 只接受 GitHub Release 附件；各段只允许安全字符（不含引号、空格、$、反引号等）
+URL_RE='^https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/releases/download/([A-Za-z0-9._+%-]{1,128})/([A-Za-z0-9._+%-]{1,200})$'
+
+normalize_url() {
+  local u
+  u=$(printf '%s' "$1" | tr -d '[:space:]')
+  case $u in github.com/*) u="https://$u" ;; http://github.com/*) u="https://${u#http://}" ;; esac
+  printf '%s' "${u%%[?#]*}"
+}
+
+# URL → 仓库名与标签（确定性映射）。输出两行：仓库名、标签
+map_url() {
+  [[ $1 =~ $URL_RE ]] || return 1
+  local owner=${BASH_REMATCH[1]} repo=${BASH_REMATCH[2]} tag=${BASH_REMATCH[3]} file=${BASH_REMATCH[4]} t
+  printf '%s\n' "files/github.com/$(printf '%s/%s' "$owner" "$repo" | tr 'A-Z' 'a-z')"
+  t=$(printf '%s__%s' "$tag" "$file" | sed -E 's/[^A-Za-z0-9_.-]/-/g; s/^[.-]/_/')
+  if [ "${#t}" -gt 128 ]; then t="${t:0:110}-$(printf '%s' "$1" | sha256sum | cut -c1-16)"; fi
+  printf '%s\n' "$t"
+}
+
+prepare() {
+  local raw token u list="" bad="" n=0
+  check_access || return 0
+  case ${GITHUB_EVENT_NAME:-} in
+    issues | issue_comment) raw=${ISSUE_TITLE:-} ;;
+    *) raw=${INPUT_URLS:-} ;;
+  esac
+
+  while IFS= read -r token; do
+    [ -n "$token" ] || continue
+    n=$((n + 1))
+    if [ "$n" -gt "$MAX_FILES" ]; then say "一次最多同步 $MAX_FILES 个文件，超出的部分已忽略。"; break; fi
+    u=$(normalize_url "$token")
+    if [[ $u =~ $URL_RE ]]; then
+      case $'\n'"$list" in *$'\n'"$u"$'\n'*) ;; *) list+="$u"$'\n' ;; esac
+    else
+      bad+="- \`$(clean "$token")\`"$'\n'
+    fi
+  done < <(printf '%s\n' "$raw" | tr ',;\t ' '\n\n\n\n')
+
+  if [ -n "$bad" ]; then
+    say "$(printf '以下内容不是可同步的下载地址，已跳过：\n%s\n目前只支持 GitHub Release 附件，格式：https://github.com/<用户>/<仓库>/releases/download/<标签>/<文件名>' "$bad")"
+  fi
+  if [ -z "$list" ]; then
+    close_issue failure
+    out "allowed=false"
+    return 0
+  fi
+
+  local delim="URLS_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  out "allowed=true"
+  out "urls<<$delim"
+  out "${list%$'\n'}"
+  out "$delim"
+  say "$(printf '开始同步（[运行详情](%s)）：\n%s' "$RUN_URL" "$(printf '%s' "$list" | sed '/^$/d; s/.*/- `&`/')")"
+}
+
+sync() {
+  local ok=0 fail=0 report=""
+  tmp=$(mktemp -d) # 全局变量：EXIT trap 在函数返回后执行，读不到 local
+  trap 'rm -rf "${tmp:-}" "$HOME/.hcloud"' EXIT
+  hcloud_setup
+
+  local u repo tag file target len digest size status m src
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    if ! [[ $u =~ $URL_RE ]]; then fail=$((fail + 1)); continue; fi # 纵深防御
+    file=${BASH_REMATCH[4]}
+    { read -r repo; read -r tag; } < <(map_url "$u")
+    target="$REGISTRY/$NAMESPACE/$repo:$tag"
+    echo "::group::$u"
+
+    # 已同步过同一个地址：直接复用（Release 附件一般不会变）
+    if m=$(oras manifest fetch "$target" 2>/dev/null) &&
+       src=$(printf '%s' "$m" | jq -r '.annotations["org.opencontainers.image.source"] // empty') && [ "$src" = "$u" ]; then
+      digest=$(printf '%s' "$m" | jq -r '.layers[0].digest')
+      size=$(printf '%s' "$m" | jq -r '.layers[0].size')
+      status="已同步过，直接复用"
+    else
+      len=$(curl -fsSIL --retry 3 "$u" | tr -d '\r' | awk 'tolower($1)=="content-length:" {v=$2} END {print v+0}')
+      if [ "$len" -gt "$MAX_BYTES" ]; then
+        report+="### ❌ \`$u\`"$'\n'"文件超过 2 GiB 上限（约 $(human "$len")）。"$'\n\n'
+        fail=$((fail + 1)); echo "::endgroup::"; continue
+      fi
+      rm -rf "$tmp/f" && mkdir -p "$tmp/f"
+      if ! curl -fL --retry 3 --max-filesize "$MAX_BYTES" -o "$tmp/f/$file" "$u" 2> "$tmp/err"; then
+        report+="### ❌ \`$u\`"$'\n'"下载失败：$(clean "$(tail -1 "$tmp/err")")（请确认地址可公开访问）"$'\n\n'
+        fail=$((fail + 1)); echo "::endgroup::"; continue
+      fi
+      # oras 只接受相对路径；文件名会写进 org.opencontainers.image.title，oras pull 时还原
+      if ! (cd "$tmp/f" && timeout 60m oras push "$target" --artifact-type "$ARTIFACT_TYPE" \
+             --annotation "org.opencontainers.image.source=$u" "$file:application/octet-stream" > /dev/null 2> "$tmp/err"); then
+        report+="### ❌ \`$u\`"$'\n'"推送失败：$(clean "$(grep -m1 -iE 'error|denied|timeout' "$tmp/err" || tail -1 "$tmp/err")")"$'\n\n'
+        fail=$((fail + 1)); echo "::endgroup::"; continue
+      fi
+      digest="sha256:$(sha256sum "$tmp/f/$file" | cut -c1-64)"
+      size=$(stat -c %s "$tmp/f/$file")
+      status="同步完成"
+    fi
+
+    local pub="已设为公开，无需登录即可下载"
+    set_public_repo "$repo" || pub="⚠️ 设为公开失败，下载前可能需要登录"
+    report+="$(cat <<EOF
+### ✅ \`$file\`
+来源 $u
+$status · 大小 $(human "$size") · $pub
+sha256 \`${digest#sha256:}\`
+
+\`\`\`sh
+curl -fsSL $TOOLS_URL/file-pull.sh | MIRROR=$REGISTRY/$NAMESPACE bash -s -- $u
+\`\`\`
+<details><summary>不用脚本：直接 curl / oras</summary>
+
+\`\`\`sh
+T=\$(curl -fsS "https://$REGISTRY/swr/auth/v2/registry/auth/?service=$REGISTRY&scope=repository:$NAMESPACE/$repo:pull" | sed -E 's/.*"token":"([^"]+)".*/\\1/')
+curl -fL -H "Authorization: Bearer \$T" -o $file "https://$REGISTRY/v2/$NAMESPACE/$repo/blobs/$digest"
+# 或者：oras pull $target
+\`\`\`
+</details>
+
+EOF
+)"$'\n\n'
+    ok=$((ok + 1))
+    echo "::endgroup::"
+  done <<< "${URLS:-}"
+
+  finish "$report" "$ok" "$fail"
+}
+
+case "${1:-}" in
+  prepare) prepare ;;
+  sync) sync ;;
+  failed) failed ;;
+  map) map_url "$(normalize_url "${2:-}")" ;; # 调试用：查看 URL 对应的仓库与标签
+  *) echo "用法：$0 prepare|sync|failed|map <url>" >&2; exit 2 ;;
+esac

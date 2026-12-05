@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 PAGE = 100
+OLLAMA_HOST = "registry.ollama.ai"
 
 
 def hcloud_list(namespace, offset):
@@ -50,54 +51,89 @@ def main():
     items = []
     for r in repos:
         name = str(r.get("name", "")).replace("$", "/")
-        # 只收录同步来的镜像：首段必须是仓库域名（docker.io、ghcr.io…），且已设为公开。
+        # 只收录同步来的内容，且必须已设为公开：
+        #   <域名>/...          镜像（registry.ollama.ai/... 为 Ollama 模型）
+        #   files/<域名>/...    文件制品
         # 命名空间里自己推送的私有 / 业务镜像（无域名前缀）绝不能出现在公开清单里。
-        host = name.split("/", 1)[0]
-        if "/" not in name or not ("." in host or ":" in host) or not r.get("is_public"):
+        kind, rest = "image", name
+        if name.startswith("files/"):
+            kind, rest = "file", name[len("files/"):]
+        host = rest.split("/", 1)[0]
+        if "/" not in rest or not ("." in host or ":" in host) or not r.get("is_public"):
             continue
-        tags = sorted(r.get("tags") or [], reverse=True)
+        if kind == "image" and host == OLLAMA_HOST:
+            kind = "model"
         items.append({
-            "source": name,
+            "kind": kind,
+            "source": rest,
             "target": f"{registry}/{namespace}/{name}",
-            "tags": tags,
-            "public": bool(r.get("is_public")),
+            "tags": sorted(r.get("tags") or [], reverse=True),
+            "public": True,
             "downloads": int(r.get("num_download") or 0),
             "size": int(r.get("size") or 0),
             "updated": str(r.get("updated") or r.get("updated_at") or "")[:10],
         })
-    items.sort(key=lambda x: x["source"])
+    items.sort(key=lambda x: (x["kind"], x["source"]))
 
     with open("images.json", "w", encoding="utf-8") as f:
         json.dump({"registry": registry, "namespace": namespace, "images": items}, f, ensure_ascii=False, indent=1)
         f.write("\n")
 
+    images = [it for it in items if it["kind"] == "image"]
+    models = [it for it in items if it["kind"] == "model"]
+    files = [it for it in items if it["kind"] == "file"]
     groups = defaultdict(list)
-    for it in items:
+    for it in images:
         groups[it["source"].split("/", 1)[0]].append(it)
-    ntags = sum(len(it["tags"]) for it in items)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    new_issue = "https://github.com/sreyun/docker-registry-mirrors/issues/new?template="
 
+    def tag_cell(tags, limit=8):
+        return " ".join(f"`{t}`" for t in tags[:limit]) + (f" 等 {len(tags)} 个" if len(tags) > limit else "")
+
+    def row(it, label=None):
+        return f"| `{label or it['source']}` | {tag_cell(it['tags'])} | {human(it['size'])} | {it['downloads']} | {it['updated']} |"
+
+    header = ["| 名称 | 标签 | 大小 | 拉取次数 | 更新 |", "|---|---|---|---|---|"]
     lines = [
-        "# 已同步镜像清单",
+        "# 已同步清单",
         "",
-        f"> 由工作流自动生成，请勿手动编辑 · 共 **{len(items)}** 个镜像、**{ntags}** 个标签 · 更新于 {now}",
-        ">",
-        f"> 拉取方式：`docker pull {registry}/{namespace}/<下表中的镜像>:<标签>`。"
-        "没有找到需要的镜像？[提交同步请求](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml)。",
+        f"> 由工作流自动生成，请勿手动编辑 · 镜像 **{len(images)}** 个 · Ollama 模型 **{len(models)}** 个 · 文件仓库 **{len(files)}** 个 · 更新于 {now}",
         "",
-        "按 `Ctrl + F` 搜索镜像名。",
+        "按 `Ctrl + F` 搜索。没有找到？"
+        f"[同步镜像 / 模型]({new_issue}sync-image.yml) · [同步文件]({new_issue}sync-file.yml)",
+        "",
+        "- [容器镜像](#容器镜像)",
+        "- [Ollama 模型](#ollama-模型)",
+        "- [文件（GitHub Release）](#文件github-release)",
+        "",
+        "## 容器镜像",
+        "",
+        f"拉取：`docker pull {registry}/{namespace}/<名称>:<标签>`",
         "",
     ]
     for reg in sorted(groups, key=lambda g: (-len(groups[g]), g)):
-        lines += [f"## {reg}（{len(groups[reg])}）", "", "| 镜像 | 标签 | 大小 | 拉取次数 | 更新 |", "|---|---|---|---|---|"]
-        for it in groups[reg]:
-            shown = it["tags"][:8]
-            tags = " ".join(f"`{t}`" for t in shown) + (f" 等 {len(it['tags'])} 个" if len(it["tags"]) > 8 else "")
-            lines.append(f"| `{it['source']}` | {tags} | {human(it['size'])} | {it['downloads']} | {it['updated']} |")
-        lines.append("")
+        lines += [f"### {reg}（{len(groups[reg])}）", "", *header, *(row(it) for it in groups[reg]), ""]
+
+    lines += ["## Ollama 模型", "",
+              "下载：`curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/ollama-pull.sh | bash -s -- <模型>:<标签>`，然后 `ollama run <模型>:<标签>`", ""]
+    if models:
+        lines += [*header, *(row(it, it["source"].split("/", 1)[1].removeprefix("library/")) for it in models), ""]
+    else:
+        lines += ["暂无。", ""]
+
+    lines += ["## 文件（GitHub Release）", "",
+              "下载：`curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/file-pull.sh | bash -s -- <GitHub 下载地址>`。"
+              "标签格式为 `<Release 标签>__<文件名>`。", ""]
+    if files:
+        lines += ["| 仓库 | 已同步文件 | 大小 | 下载次数 | 更新 |", "|---|---|---|---|---|",
+                  *(row(it) for it in files), ""]
+    else:
+        lines += ["暂无。", ""]
+
     with open("IMAGES.md", "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
-    print(f"{len(items)} images, {ntags} tags")
+    print(f"{len(images)} images, {len(models)} models, {len(files)} file repos")
 
 
 if __name__ == "__main__":
