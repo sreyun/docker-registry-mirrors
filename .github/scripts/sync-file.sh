@@ -23,21 +23,14 @@ ARTIFACT_TYPE=application/vnd.sreyun.file.v1
 # 只接受 GitHub Release 附件；各段只允许安全字符（不含引号、空格、$、反引号等）
 URL_RE='^https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/releases/download/([A-Za-z0-9._+%-]{1,128})/([A-Za-z0-9._+%-]{1,200})$'
 
-normalize_url() {
-  local u
-  u=$(printf '%s' "$1" | tr -d '[:space:]')
-  case $u in github.com/*) u="https://$u" ;; http://github.com/*) u="https://${u#http://}" ;; esac
-  printf '%s' "${u%%[?#]*}"
-}
+# 地址规范化与 URL → 仓库 / 标签的映射由 swr-mirror 完成，与命令行工具（internal/names.File）共用同一套规则。
+# swr-mirror normalize file 输出：<url>\t<仓库>\t<标签>\t<文件名>
+normalize_url() { swr-mirror normalize file "$1" 2>/dev/null | cut -f1; }
 
 # URL → 仓库名与标签（确定性映射）。输出两行：仓库名、标签
 map_url() {
   [[ $1 =~ $URL_RE ]] || return 1
-  local owner=${BASH_REMATCH[1]} repo=${BASH_REMATCH[2]} tag=${BASH_REMATCH[3]} file=${BASH_REMATCH[4]} t
-  printf '%s\n' "files/github.com/$(printf '%s/%s' "$owner" "$repo" | tr 'A-Z' 'a-z')"
-  t=$(printf '%s__%s' "$tag" "$file" | sed -E 's/[^A-Za-z0-9_.-]/-/g; s/^[.-]/_/')
-  if [ "${#t}" -gt 128 ]; then t="${t:0:110}-$(printf '%s' "$1" | sha256sum | cut -c1-16)"; fi
-  printf '%s\n' "$t"
+  swr-mirror normalize file "$1" | cut -f2,3 | tr '\t' '\n'
 }
 
 prepare() {
@@ -52,7 +45,7 @@ prepare() {
     [ -n "$token" ] || continue
     n=$((n + 1))
     if [ "$n" -gt "$MAX_FILES" ]; then say "一次最多同步 $MAX_FILES 个文件，超出的部分已忽略。"; break; fi
-    u=$(normalize_url "$token")
+    u=$(normalize_url "$token") || u=""
     if [[ $u =~ $URL_RE ]]; then
       case $'\n'"$list" in *$'\n'"$u"$'\n'*) ;; *) list+="$u"$'\n' ;; esac
     else
@@ -63,6 +56,9 @@ prepare() {
   if [ -n "$bad" ]; then
     say "$(printf '以下内容不是可同步的下载地址，已跳过：\n%s\n目前只支持 GitHub Release 附件，格式：https://github.com/<用户>/<仓库>/releases/download/<标签>/<文件名>' "$bad")"
   fi
+  upstream_filter "" "$list"
+  list=$CHECKED
+  say_missing
   if [ -z "$list" ]; then
     close_issue failure
     out "allowed=false"

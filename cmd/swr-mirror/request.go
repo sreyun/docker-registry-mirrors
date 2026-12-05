@@ -15,6 +15,7 @@ import (
 func runRequest(args []string) error {
 	f := newFlags("request", "<名称或地址>...", "在浏览器中打开已填好标题的同步请求（GitHub Issue），按内容自动选择模板")
 	printOnly := f.Bool("print", false, "只打印链接，不打开浏览器")
+	noCheck := f.Bool("no-check", false, "不检查上游是否存在")
 	pos, err := f.parse(args)
 	if err != nil {
 		return err
@@ -22,6 +23,28 @@ func runRequest(args []string) error {
 	if len(pos) == 0 {
 		f.Usage()
 		return flag2help()
+	}
+
+	// 先检查上游：名字写错是同步失败最常见的原因，在提交前拦下来并给出建议
+	if !*noCheck {
+		var problems []string
+		for _, in := range pos {
+			r := checkOne(in)
+			switch {
+			case r.OK:
+			case r.Unknown:
+				fmt.Fprintf(os.Stderr, "提示：无法确认 %s 是否存在（%s），仍然提交\n", r.Name, r.Reason)
+			default:
+				label := r.Name
+				if label == "" {
+					label = r.Input
+				}
+				problems = append(problems, fmt.Sprintf("%s：%s%s", label, r.Reason, suggestText(r)))
+			}
+		}
+		if len(problems) > 0 {
+			return fmt.Errorf("以下内容在上游不存在，没有打开同步请求：\n%s\n确认无误时可加 --no-check 跳过检查", strings.Join(problems, "\n"))
+		}
 	}
 
 	// 按模板分组：镜像与 Ollama 模型 → sync-image，HuggingFace → sync-model，GitHub Release → sync-file

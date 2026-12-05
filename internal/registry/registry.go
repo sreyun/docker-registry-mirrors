@@ -148,8 +148,50 @@ func (c *Client) Download(ctx context.Context, repo string, d Descriptor, dst st
 // get 发起 GET；遇到 401 时按 challenge 换 token 后重试一次。
 // 返回 200 / 206 的响应；不存在返回 ErrNotFound；其他状态返回 *download.HTTPError。
 func (c *Client) get(ctx context.Context, repo, path string, hdr http.Header) (*http.Response, error) {
+	return c.do(ctx, http.MethodGet, repo, path, hdr)
+}
+
+// Exists 用 HEAD 检查清单是否存在（不下载内容；Docker Hub 的 HEAD 请求不计入匿名拉取额度）。
+func (c *Client) Exists(ctx context.Context, repo, ref string) error {
+	accept := strings.Join([]string{MediaOCIManifest, MediaDockerManifest, MediaOCIIndex, MediaDockerList}, ", ")
+	return download.Retry(ctx, func() error {
+		resp, err := c.do(ctx, http.MethodHead, repo, fmt.Sprintf("/v2/%s/manifests/%s", repo, ref), http.Header{"Accept": {accept}})
+		var he *download.HTTPError
+		if errors.As(err, &he) && he.Status == http.StatusMethodNotAllowed { // 不支持 HEAD 的仓库改用 GET
+			resp, err = c.do(ctx, http.MethodGet, repo, fmt.Sprintf("/v2/%s/manifests/%s", repo, ref), http.Header{"Accept": {accept}})
+		}
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+		return nil
+	})
+}
+
+// Tags 列出仓库的标签（只取第一页，最多 n 个）。
+func (c *Client) Tags(ctx context.Context, repo string, n int) ([]string, error) {
+	var tags []string
+	err := download.Retry(ctx, func() error {
+		resp, err := c.do(ctx, http.MethodGet, repo, fmt.Sprintf("/v2/%s/tags/list?n=%d", repo, n), nil)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		var body struct {
+			Tags []string `json:"tags"`
+		}
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&body); err != nil {
+			return err
+		}
+		tags = body.Tags
+		return nil
+	})
+	return tags, err
+}
+
+func (c *Client) do(ctx context.Context, method, repo, path string, hdr http.Header) (*http.Response, error) {
 	for try := 0; try < 2; try++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+c.Host+path, nil)
+		req, err := http.NewRequestWithContext(ctx, method, "https://"+c.Host+path, nil)
 		if err != nil {
 			return nil, err
 		}

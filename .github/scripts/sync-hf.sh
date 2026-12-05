@@ -21,16 +21,8 @@ NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'
 REV_RE='^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$'
 
 # 输入 → org/name@rev；支持 huggingface.co / hf.co 网址、/tree/<分支> 与 @<分支>
-normalize() {
-  local s rev=main
-  s=$(printf '%s' "$1" | tr -d '[:space:]')
-  s=${s#http://}; s=${s#https://}; s=${s#www.}
-  case $s in huggingface.co/* | hf.co/*) s=${s#*/} ;; esac
-  s=${s%/}
-  case $s in */tree/*) rev=${s#*/tree/}; s=${s%%/tree/*} ;; esac
-  case $s in *@*) rev=${s#*@}; s=${s%%@*} ;; esac
-  printf '%s@%s' "$s" "$rev"
-}
+# 由 swr-mirror 完成，与命令行工具（internal/names.HF）共用同一套规则
+normalize() { swr-mirror normalize hf "$1" 2>/dev/null | tr '\t' '@'; }
 
 valid() { local n=${1%@*} r=${1#*@}; [[ $n =~ $NAME_RE && $r =~ $REV_RE && $n != *..* ]]; }
 
@@ -45,8 +37,8 @@ prepare() {
     [ -n "$token" ] || continue
     n=$((n + 1))
     if [ "$n" -gt "$MAX_MODELS" ]; then say "一次最多同步 $MAX_MODELS 个模型，超出的部分已忽略。"; break; fi
-    m=$(normalize "$token")
-    if valid "$m"; then
+    m=$(normalize "$token") || m=""
+    if valid "$m"; then # 纵深防御：再用正则把关
       case $'\n'"$list" in *$'\n'"$m"$'\n'*) ;; *) list+="$m"$'\n' ;; esac
     else
       bad+="- \`$(clean "$token")\`"$'\n'
@@ -56,6 +48,9 @@ prepare() {
   if [ -n "$bad" ]; then
     say "$(printf '以下内容不是有效的模型名，已跳过：\n%s\n格式：huggingface.co/<组织>/<模型>，例如 huggingface.co/Qwen/Qwen3-0.6B；指定分支或提交写成 Qwen/Qwen3-0.6B@<分支>。' "$bad")"
   fi
+  upstream_filter "huggingface.co/" "$list"
+  list=$CHECKED
+  say_missing
   if [ -z "$list" ]; then close_issue failure; out "allowed=false"; return 0; fi
 
   local delim="MODELS_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"

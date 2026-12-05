@@ -47,6 +47,7 @@ func init() {
 		{"hf", "<组织/模型[@版本]>", "下载 HuggingFace 模型目录，之后可直接 vllm serve", runHF},
 		{"file", "<GitHub Release 下载地址>", "下载已同步的 GitHub Release 文件", runFile},
 		{"search", "[关键字]", "搜索已同步的镜像、模型与文件", runSearch},
+		{"check", "<名称或地址>...", "检查上游是否存在，写错时给出纠正建议", runCheck},
 		{"request", "<名称或地址>...", "在浏览器中打开同步请求（GitHub Issue）", runRequest},
 		{"version", "", "显示版本", func([]string) error {
 			fmt.Printf("swr-mirror %s (%s) %s/%s\n", version, commit, runtime.GOOS, runtime.GOARCH)
@@ -103,6 +104,13 @@ func main() {
 	}
 	if os.Args[1] == "--version" || os.Args[1] == "-v" {
 		os.Args[1] = "version"
+	}
+	if os.Args[1] == "normalize" { // 内部命令：供同步工作流使用，不在帮助中列出
+		if err := runNormalize(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "错误："+err.Error())
+			os.Exit(1)
+		}
+		return
 	}
 	for _, c := range commands {
 		if c.name == os.Args[1] {

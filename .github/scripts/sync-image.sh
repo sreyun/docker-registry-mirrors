@@ -20,29 +20,9 @@ OLLAMA_HOST=registry.ollama.ai # Ollama 模型仓库：不支持 /v2/ 探测，s
 # 规范化之后的镜像引用：域名[:端口]/路径(/路径...)(:标签 | @sha256:摘要)；不含空格、引号、$、反引号等任何 shell 元字符
 REF_RE='^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]{1,5})?(/[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$'
 
-# 补全省略的部分：默认 docker.io、官方镜像加 library/、默认标签 latest
-normalize() {
-  local img first rest last
-  img=$(printf '%s' "$1" | tr -d '[:space:]')
-  img=${img#docker://}
-  case $img in http://* | https://*) img=${img#*://} ;; esac
-  first=${img%%/*}
-  if [ "$first" = "$img" ] || { [[ $first != *.* ]] && [[ $first != *:* ]] && [ "$first" != localhost ]; }; then
-    img="docker.io/$img"
-  fi
-  first=${img%%/*}
-  rest=${img#*/}
-  case $first in
-    index.docker.io | registry-1.docker.io) first=docker.io ;;
-    ollama.com | www.ollama.com) first=$OLLAMA_HOST ;; # 网页地址 ollama.com/library/qwen3 也能用
-  esac
-  # Docker Hub 官方镜像、Ollama 官方模型都在 library/ 下
-  if { [ "$first" = docker.io ] || [ "$first" = "$OLLAMA_HOST" ]; } && [[ $rest != */* ]]; then rest="library/$rest"; fi
-  img="$first/$rest"
-  last=${img##*/}
-  if [[ $last != *:* ]] && [[ $img != *@sha256:* ]]; then img="$img:latest"; fi
-  printf '%s' "$img"
-}
+# 名称规范化（补全 docker.io、library/、latest，ollama.com → registry.ollama.ai）由 swr-mirror 完成，
+# 与命令行工具共用 internal/names 中的同一套规则（工作流先用 .github/actions/swr-mirror 编译）。
+normalize() { swr-mirror normalize image "$1" 2>/dev/null; }
 
 prepare() {
   local raw token norm list="" bad="" n=0
@@ -60,8 +40,8 @@ prepare() {
       say "一次最多同步 $MAX_IMAGES 个镜像，超出的部分已忽略。"
       break
     fi
-    norm=$(normalize "$token")
-    if [[ $norm =~ $REF_RE ]]; then
+    norm=$(normalize "$token") || norm=""
+    if [[ $norm =~ $REF_RE ]]; then # Go 已校验；这里再用正则把关（纵深防御）
       case $'\n'"$list" in *$'\n'"$norm"$'\n'*) ;; *) list+="$norm"$'\n' ;; esac
     else
       bad+="- \`$(clean "$token")\`"$'\n'
@@ -71,6 +51,10 @@ prepare() {
   if [ -n "$bad" ]; then
     say "$(printf '以下内容不是有效的镜像名，已跳过：\n%s\n镜像名格式：域名/路径:标签（或 @sha256:摘要），例如 docker.io/vllm/vllm-openai:latest、ghcr.io/owner/app:v1；不能包含空格、引号、美元符号等字符。' "$bad")"
   fi
+  # 上游不存在的（名字写错、标签不存在）提前拦下，并给出纠正建议
+  upstream_filter "" "$list"
+  list=$CHECKED
+  say_missing
   if [ -z "$list" ]; then
     close_issue failure
     out "allowed=false"

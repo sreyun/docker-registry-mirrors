@@ -85,6 +85,37 @@ finish() {
   fi
 }
 
+# 提交同步前检查上游是否存在（swr-mirror check）：不存在的移出列表，并给出原因与纠正建议；
+# 网络问题等无法确认的照常同步。
+# 用法：upstream_filter <检查时加的前缀> <每行一项的列表>
+# 结果：全局变量 CHECKED（保留的列表，每行一项）与 MISSING（Markdown 说明）
+upstream_filter() {
+  local prefix=$1 item status name reason sugg s
+  CHECKED="" MISSING=""
+  if ! command -v swr-mirror >/dev/null; then CHECKED=$2; return 0; fi
+  while IFS= read -r item; do
+    [ -n "$item" ] || continue
+    # 输出一行：状态 \t 名称 \t 原因 \t 建议1|建议2（字段中的制表符、换行、反引号已由 swr-mirror 去掉）
+    status="" name="" reason="" sugg=""
+    IFS=$'\t' read -r status name reason sugg < <(swr-mirror check --tsv "$prefix$item" 2>/dev/null || true) || true
+    if [ "$status" != missing ]; then # ok / unknown，以及检查本身出错时都照常同步
+      CHECKED+="$item"$'\n'
+      continue
+    fi
+    MISSING+="- \`$(clean "$prefix$item")\`：$(clean "${reason:-上游不存在}")"$'\n'
+    if [ -n "$sugg" ]; then
+      MISSING+="  你要的是不是："$'\n'
+      while IFS= read -r s; do [ -n "$s" ] && MISSING+="  - \`$(clean "$s")\`"$'\n'; done < <(printf '%s\n' "$sugg" | tr '|' '\n')
+    fi
+  done <<<"$2"
+}
+
+# 把 upstream_filter 的结果回复到 issue
+say_missing() {
+  [ -n "$MISSING" ] || return 0
+  say "$(printf '以下内容在上游不存在，已跳过：\n%s\n修改 issue 标题后评论 `/retry` 即可重新同步。' "$MISSING")"
+}
+
 failed() { # 意外失败（例如登录失败）：issue 仍未关闭时回复并关闭
   [ -n "$ISSUE" ] || return 0
   local state

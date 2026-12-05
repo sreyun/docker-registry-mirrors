@@ -40,6 +40,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # 名称规范化与上游检查使用同一份 Go 实现（internal/names、internal/upstream）
+      - uses: ./.github/actions/swr-mirror
+
       # 安全：issue 标题由任何人填写，只经环境变量传给脚本、严格校验；这一步不接触任何华为云密钥
       - name: 校验模型名与权限
         id: prep
