@@ -15,6 +15,8 @@ KIND="文件"
 source "$(dirname "$0")/common.sh"
 
 MAX_FILES=10
+# 手动运行（需仓库写权限，如 WPECS 按组件目录批量预同步）放宽到 100 个；已同步过的地址直接复用，重复运行很快
+[ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] && MAX_FILES=100
 MAX_BYTES=$((2 * 1024 * 1024 * 1024)) # 单个文件上限 2 GiB
 ARTIFACT_TYPE=application/vnd.sreyun.file.v1
 

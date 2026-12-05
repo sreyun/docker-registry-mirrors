@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       urls:
-        description: GitHub Release 附件地址，可多个（空格 / 逗号分隔）
+        description: GitHub Release 附件地址，可多个（空格 / 逗号分隔；手动运行一次最多 100 个，Issue 最多 10 个）
         required: true
         type: string
 

@@ -217,7 +217,8 @@ curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools
 
 - 文件以 OCI 制品存放在 `swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/<用户>/<仓库>:<标签>__<文件名>`，脚本会校验 sha256。
 - 不想用脚本也可以：机器人回复里附有纯 `curl` 命令，或者用 `oras pull`。
-- 维护者手动批量同步：`gh workflow run file-sync.yml -R sreyun/docker-registry-mirrors -f urls='<地址1> <地址2>'`。
+- 维护者手动批量同步：`gh workflow run file-sync.yml -R sreyun/docker-registry-mirrors -f urls='<地址1> <地址2>'`（一次最多 100 个，已同步过的地址直接复用）。
+- **程序集成**：地址规则固定且可离线计算（见 `tools/file-pull.sh`），清单 `layers` 中唯一的 `application/octet-stream` 层摘要即文件 sha256，可直接用于校验。文件层下载会 302 到有效期约 1 分钟的对象存储预签名地址，请在下载前再换取，不要缓存跳转地址。部署平台可据此在外部下载源之前优先使用这里同步的文件，未同步时再回退原地址。
 - pip / npm / apt / Maven 等包请直接用国内现成的源，例如 [清华 TUNA](https://mirrors.tuna.tsinghua.edu.cn/)、[阿里云](https://developer.aliyun.com/mirror/)、[中科大](https://mirrors.ustc.edu.cn/)。
 
 ---
