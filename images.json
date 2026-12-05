@@ -4,14 +4,210 @@
  "images": [
   {
    "kind": "file",
+   "source": "github.com/adoptium/temurin17-binaries",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/adoptium/temurin17-binaries",
+   "tags": [
+    "jdk-17.0.13-2B11__OpenJDK17U-jre_x64_linux_hotspot_17.0.13_11.tar.gz",
+    "jdk-17.0.13-2B11__OpenJDK17U-jre_aarch64_linux_hotspot_17.0.13_11.tar.gz"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 91515457,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/adoptium/temurin8-binaries",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/adoptium/temurin8-binaries",
+   "tags": [
+    "jdk8u514-b01__OpenJDK8U-jdk_x64_linux_hotspot_8u514b01.tar.gz",
+    "jdk8u514-b01__OpenJDK8U-jdk_aarch64_linux_hotspot_8u514b01.tar.gz"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 206248778,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/alibaba/nacos",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/alibaba/nacos",
+   "tags": [
+    "2.4.3__nacos-server-2.4.3.tar.gz"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 153428912,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/aristocratos/btop",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/aristocratos/btop",
+   "tags": [
+    "v1.4.8__btop-x86_64-unknown-linux-musl.tar.gz",
+    "v1.4.8__btop-aarch64-unknown-linux-musl.tar.gz"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 2041425,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/docker/compose",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/docker/compose",
+   "tags": [
+    "v5.8.0__docker-compose-linux-x86_64",
+    "v5.8.0__docker-compose-linux-aarch64"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 66597578,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/emqx/emqx",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/emqx/emqx",
+   "tags": [
+    "v5.8.9__emqx-5.8.9-ubuntu22.04-arm64.tar.gz",
+    "v5.8.9__emqx-5.8.9-ubuntu22.04-amd64.tar.gz",
+    "v5.8.9__emqx-5.8.9-el9-arm64.tar.gz",
+    "v5.8.9__emqx-5.8.9-el9-amd64.tar.gz",
+    "v5.8.9__emqx-5.8.9-el8-arm64.tar.gz",
+    "v5.8.9__emqx-5.8.9-el8-amd64.tar.gz"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 433223053,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/etcd-io/etcd",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/etcd-io/etcd",
+   "tags": [
+    "v3.5.17__etcd-v3.5.17-linux-arm64.tar.gz",
+    "v3.5.17__etcd-v3.5.17-linux-amd64.tar.gz"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 39283607,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
    "source": "github.com/jqlang/jq",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/jqlang/jq",
    "tags": [
     "jq-1.8.2__jq-linux-amd64"
    ],
    "public": true,
-   "downloads": 1,
+   "downloads": 8,
    "size": 2267914,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/minio/mc",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/minio/mc",
+   "tags": [
+    "RELEASE.2025-08-13T08-35-41Z__mc.linux-arm64.RELEASE.2025-08-13T08-35-41Z",
+    "RELEASE.2025-08-13T08-35-41Z__mc.linux-amd64.RELEASE.2025-08-13T08-35-41Z"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 59240820,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/minio/minio",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/minio/minio",
+   "tags": [
+    "RELEASE.2022-05-26T05-48-41Z__minio.linux-arm64.RELEASE.2022-05-26T05-48-41Z",
+    "RELEASE.2022-05-26T05-48-41Z__minio.linux-amd64.RELEASE.2022-05-26T05-48-41Z"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 188956676,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/mongodb-js/mongosh",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/mongodb-js/mongosh",
+   "tags": [
+    "v2.3.7__mongosh-2.3.7-linux-x64.tgz",
+    "v2.3.7__mongosh-2.3.7-linux-arm64.tgz"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 162967347,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/ncabatoff/process-exporter",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/ncabatoff/process-exporter",
+   "tags": [
+    "v0.8.7__process-exporter-0.8.7.linux-arm64.tar.gz",
+    "v0.8.7__process-exporter-0.8.7.linux-amd64.tar.gz"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 8624631,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/obsidiandynamics/kafdrop",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/obsidiandynamics/kafdrop",
+   "tags": [
+    "4.1.0__kafdrop-4.1.0.jar"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 75352022,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/opentsdb/opentsdb",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/opentsdb/opentsdb",
+   "tags": [
+    "v2.4.1__opentsdb-2.4.1-1-20210902183110-root.noarch.rpm"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 12988956,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/prometheus/node_exporter",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/prometheus/node_exporter",
+   "tags": [
+    "v1.13.1__node_exporter-1.13.1.linux-arm64.tar.gz",
+    "v1.13.1__node_exporter-1.13.1.linux-amd64.tar.gz"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 25380295,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "file",
+   "source": "github.com/prometheus/prometheus",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/prometheus/prometheus",
+   "tags": [
+    "v3.16.0__prometheus-3.16.0.linux-arm64.tar.gz",
+    "v3.16.0__prometheus-3.16.0.linux-amd64.tar.gz"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 217491595,
    "updated": "2026-12-05"
   },
   {
@@ -23,7 +219,7 @@
     "c1899de289a04d12100db370d81485cdf75e47ca"
    ],
    "public": true,
-   "downloads": 9,
+   "downloads": 12,
    "size": 1519207673,
    "updated": "2026-12-05"
   },
@@ -170,7 +366,7 @@
     "1.36"
    ],
    "public": true,
-   "downloads": 3,
+   "downloads": 8,
    "size": 34577045,
    "updated": "2026-12-05"
   },
@@ -371,7 +567,7 @@
     "135m"
    ],
    "public": true,
-   "downloads": 2,
+   "downloads": 4,
    "size": 91739413,
    "updated": "2026-12-05"
   }
