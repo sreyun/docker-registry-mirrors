@@ -1,0 +1,86 @@
+name: HF Model Sync
+
+# 把 HuggingFace 模型同步到华为云 SWR（OCI 制品），国内用 tools/hf-pull.sh 下载后可直接 vllm serve。触发方式：
+#   1. 新建 issue（使用「Sync Model」模板，标题填模型名，如 huggingface.co/Qwen/Qwen3-0.6B）
+#   2. 在 sync model issue 下评论 /retry 或 /sync：按当前标题重新同步（已推送的文件会跳过，相当于续传）
+#   3. 手动运行：gh workflow run hf-sync.yml -f models='Qwen/Qwen3-0.6B'
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      models:
+        description: 模型名，可多个（空格 / 逗号分隔），如 Qwen/Qwen3-0.6B 或 Qwen/Qwen3-0.6B@<分支>
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  sync:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'sync model')) ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+       contains(github.event.issue.labels.*.name, 'sync model') &&
+       (startsWith(github.event.comment.body, '/retry') || startsWith(github.event.comment.body, '/sync')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    concurrency:
+      group: hf-sync-${{ github.event.issue.number || github.run_id }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # 安全：issue 标题由任何人填写，只经环境变量传给脚本、严格校验；这一步不接触任何华为云密钥
+      - name: 校验模型名与权限
+        id: prep
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          AUTHOR_ASSOC: ${{ github.event.comment.author_association || github.event.issue.author_association }}
+          IS_ISSUE_AUTHOR: ${{ github.event_name != 'issue_comment' || github.event.comment.user.login == github.event.issue.user.login }}
+          INPUT_MODELS: ${{ inputs.models }}
+          ALLOW_PUBLIC_SYNC: ${{ vars.ALLOW_PUBLIC_SYNC }}
+        run: bash .github/scripts/sync-hf.sh prepare
+
+      # 模型分片单个可达 5~10 GB：删掉用不到的预装工具链，腾出磁盘
+      - name: 腾出磁盘空间
+        if: steps.prep.outputs.allowed == 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: 安装工具
+        if: steps.prep.outputs.allowed == 'true'
+        run: bash .github/scripts/install-tools.sh
+
+      - name: 登录 SWR
+        if: steps.prep.outputs.allowed == 'true'
+        env:
+          AK: ${{ secrets.HW_ACCESS_KEY }}
+          SK: ${{ secrets.HW_SECRET_KEY }}
+          REGISTRY: ${{ secrets.REGISTRY }}
+        run: bash .github/scripts/swr-login.sh "$REGISTRY"
+
+      - name: 同步模型
+        if: steps.prep.outputs.allowed == 'true'
+        env:
+          MODELS: ${{ steps.prep.outputs.models }}
+          HF_MAX_GB: ${{ vars.HF_MAX_GB }}
+          REGISTRY: ${{ secrets.REGISTRY }}
+          NAMESPACE: ${{ secrets.NAMESPACE }}
+          HW_AK: ${{ secrets.HW_ACCESS_KEY }}
+          HW_SK: ${{ secrets.HW_SECRET_KEY }}
+        run: bash .github/scripts/sync-hf.sh sync
+
+      - name: 失败处理
+        if: failure() && github.event_name != 'workflow_dispatch'
+        run: bash .github/scripts/sync-hf.sh failed

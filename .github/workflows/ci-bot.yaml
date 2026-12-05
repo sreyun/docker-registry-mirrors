@@ -110,7 +110,7 @@ jobs:
       - name: Issue Opened
         uses: wzshiming/gh-ci-bot@c8a6225c069aaaa0e3095110f4c73f5ffa630042 # v1
         # 镜像同步 issue 由同步机器人回复，这里不再打招呼
-        if: ${{ github.event_name == 'issues' && !contains(github.event.issue.labels.*.name, 'sync image') }}
+        if: ${{ github.event_name == 'issues' && !contains(github.event.issue.labels.*.name, 'sync image') && !contains(github.event.issue.labels.*.name, 'sync file') && !contains(github.event.issue.labels.*.name, 'sync model') }}
         env:
           LOGIN: ${{ github.event.issue.user.login }}
           AUTHOR: ${{ github.event.issue.user.login }}

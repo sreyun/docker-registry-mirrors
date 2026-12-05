@@ -1,0 +1,27 @@
+name: Sync Model (HuggingFace)
+description: 同步 HuggingFace 模型到华为云 SWR，国内下载后可直接用 vLLM / Transformers 加载。标题填模型名
+title: "huggingface.co/"
+labels:
+  - sync model
+body:
+  - type: markdown
+    attributes:
+      value: |
+        # ↑↑↑↑↑↑↑↑↑↑↑ 在标题填入 HuggingFace 模型名
+        格式：`huggingface.co/<组织>/<模型>`，也可以直接粘贴模型页网址，例如：
+        - `huggingface.co/Qwen/Qwen3-0.6B`
+        - `huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B`
+        - 指定分支或提交：`Qwen/Qwen3-0.6B@<分支或提交 sha>`
+
+        一次最多 3 个模型，单个默认不超过 40 GB。需要申请授权的受限（gated）模型、私有模型无法同步。
+        同步失败或中断时评论 `/retry`，已上传的文件会自动跳过。Ollama 模型请用 Sync Image 模板。
+
+        > 为防止滥用，同步目前只对仓库成员开放；其他用户提交的 issue 会自动关闭，可在 issue 中留言请维护者代为同步。
+
+  - type: checkboxes
+    id: check
+    attributes:
+      label: 确认
+      options:
+        - label: 模型公开可下载，且不是受限（gated）模型
+          required: true

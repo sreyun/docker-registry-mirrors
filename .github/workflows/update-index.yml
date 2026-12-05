@@ -3,7 +3,7 @@ name: Update Image Index
 # 从 SWR 读取已同步的镜像、模型与文件，更新仓库根目录的 IMAGES.md 与 images.json
 on:
   workflow_run:
-    workflows: [Target Sync Image, File Sync]
+    workflows: [Target Sync Image, File Sync, HF Model Sync]
     types: [completed]
   schedule:
     - cron: '0 20 * * *' # 每天北京时间 04:00 兜底刷新

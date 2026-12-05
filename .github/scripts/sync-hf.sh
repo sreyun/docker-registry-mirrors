@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# HuggingFace 模型同步到华为云 SWR（OCI 制品，每个文件一层），供 vLLM / Transformers 等在国内使用。
+#
+#   prepare  校验模型名并做权限判断（这一步拿不到任何华为云密钥）
+#   sync     逐个文件下载 → 推送 blob → 生成清单、打标签、设为公开、回复用法
+#   failed   工作流意外失败时回复并关闭 issue
+#
+# 存放位置：<REGISTRY>/<NAMESPACE>/models/huggingface.co/<org>/<name>（小写），标签为完整提交 sha 与分支名
+# 文件逐个流式处理，磁盘只需容纳最大的单个文件；大文件按 HF 提供的 sha256 断点续传（已推送的跳过）。
+set -euo pipefail
+
+LABEL="sync model"
+KIND="模型"
+# shellcheck source=common.sh
+source "$(dirname "$0")/common.sh"
+
+MAX_MODELS=3
+MAX_BYTES=$(( ${HF_MAX_GB:-40} * 1024 * 1024 * 1024 ))
+EMPTY_DIGEST=44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
+NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'
+REV_RE='^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$'
+
+# 输入 → org/name@rev；支持 huggingface.co / hf.co 网址、/tree/<分支> 与 @<分支>
+normalize() {
+  local s rev=main
+  s=$(printf '%s' "$1" | tr -d '[:space:]')
+  s=${s#http://}; s=${s#https://}; s=${s#www.}
+  case $s in huggingface.co/* | hf.co/*) s=${s#*/} ;; esac
+  s=${s%/}
+  case $s in */tree/*) rev=${s#*/tree/}; s=${s%%/tree/*} ;; esac
+  case $s in *@*) rev=${s#*@}; s=${s%%@*} ;; esac
+  printf '%s@%s' "$s" "$rev"
+}
+
+valid() { local n=${1%@*} r=${1#*@}; [[ $n =~ $NAME_RE && $r =~ $REV_RE && $n != *..* ]]; }
+
+prepare() {
+  local raw token m list="" bad="" n=0
+  check_access || return 0
+  case ${GITHUB_EVENT_NAME:-} in
+    issues | issue_comment) raw=${ISSUE_TITLE:-} ;;
+    *) raw=${INPUT_MODELS:-} ;;
+  esac
+  while IFS= read -r token; do
+    [ -n "$token" ] || continue
+    n=$((n + 1))
+    if [ "$n" -gt "$MAX_MODELS" ]; then say "一次最多同步 $MAX_MODELS 个模型，超出的部分已忽略。"; break; fi
+    m=$(normalize "$token")
+    if valid "$m"; then
+      case $'\n'"$list" in *$'\n'"$m"$'\n'*) ;; *) list+="$m"$'\n' ;; esac
+    else
+      bad+="- \`$(clean "$token")\`"$'\n'
+    fi
+  done < <(printf '%s\n' "$raw" | tr ',;\t ' '\n\n\n\n')
+
+  if [ -n "$bad" ]; then
+    say "$(printf '以下内容不是有效的模型名，已跳过：\n%s\n格式：huggingface.co/<组织>/<模型>，例如 huggingface.co/Qwen/Qwen3-0.6B；指定分支或提交写成 Qwen/Qwen3-0.6B@<分支>。' "$bad")"
+  fi
+  if [ -z "$list" ]; then close_issue failure; out "allowed=false"; return 0; fi
+
+  local delim="MODELS_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  out "allowed=true"
+  out "models<<$delim"
+  out "${list%$'\n'}"
+  out "$delim"
+  say "$(printf '开始同步（[运行详情](%s)）：\n%s' "$RUN_URL" "$(printf '%s' "$list" | sed '/^$/d; s/@main$//; s/.*/- `huggingface.co\/&`/')")"
+}
+
+sync() {
+  local ok=0 fail=0 report=""
+  tmp=$(mktemp -d) # 全局变量：EXIT trap 在函数返回后执行，读不到 local
+  trap 'rm -rf "${tmp:-}" "$HOME/.hcloud"' EXIT
+  hcloud_setup
+
+  local m name rev repo R commit kind path size sha got total nfiles reused status err short
+  while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    valid "$m" || { fail=$((fail + 1)); continue; } # 纵深防御
+    name=${m%@*} rev=${m#*@}
+    repo="models/huggingface.co/$(printf '%s' "$name" | tr 'A-Z' 'a-z')"
+    R="$REGISTRY/$NAMESPACE/$repo"
+    echo "::group::$name@$rev"
+
+    if ! python3 .github/scripts/hf_plan.py plan "$name" "$rev" "$MAX_BYTES" > "$tmp/plan" 2> "$tmp/err"; then
+      report+="### ❌ \`$name@$rev\`"$'\n'"$(clean "$(tail -1 "$tmp/err")")"$'\n\n'
+      fail=$((fail + 1)); echo "::endgroup::"; continue
+    fi
+    commit=$(awk -F'\t' '$1=="commit"{print $2}' "$tmp/plan")
+    total=0 nfiles=0 reused=0 err=""
+    : > "$tmp/layers"
+
+    if oras manifest fetch --descriptor "$R:$commit" > /dev/null 2>&1; then
+      status="目标仓库已有该提交，跳过上传"
+      total=$(awk -F'\t' '$1=="file"{s+=$3} END{print s+0}' "$tmp/plan")
+      nfiles=$(grep -c '^file' "$tmp/plan")
+    else
+      # 计划文件走 fd 3，避免循环里的 curl / oras 读到 stdin
+      while IFS=$'\t' read -r -u 3 kind path size sha; do
+        [ "$kind" = file ] || continue
+        nfiles=$((nfiles + 1))
+        if [ "$sha" != - ] && oras blob fetch --descriptor "$R@sha256:$sha" > /dev/null 2>&1; then
+          reused=$((reused + 1)); echo "已存在：$path"
+        else
+          echo "下载：$path（$(human "$size")）"
+          rm -f "$tmp/blob"
+          if ! curl -fsSL --retry 5 --retry-all-errors -o "$tmp/blob" "https://huggingface.co/$name/resolve/$commit/$path" 2> "$tmp/err"; then
+            err="下载 $path 失败：$(clean "$(tail -1 "$tmp/err")")"; break
+          fi
+          got=$(sha256sum "$tmp/blob" | cut -c1-64)
+          if [ "$sha" != - ] && [ "$got" != "$sha" ]; then err="$path 校验失败"; break; fi
+          sha=$got size=$(stat -c %s "$tmp/blob")
+          if ! timeout 60m oras blob push "$R@sha256:$sha" "$tmp/blob" > /dev/null 2> "$tmp/err"; then
+            err="推送 $path 失败：$(clean "$(grep -m1 -iE 'error|denied|timeout' "$tmp/err" || tail -1 "$tmp/err")")"; break
+          fi
+          rm -f "$tmp/blob"
+        fi
+        total=$((total + size))
+        printf '%s\t%s\t%s\n' "$path" "$size" "$sha" >> "$tmp/layers"
+      done 3< "$tmp/plan"
+
+      if [ -z "$err" ]; then
+        printf '{}' > "$tmp/cfg"
+        python3 .github/scripts/hf_plan.py manifest "$commit" "https://huggingface.co/$name/tree/$commit" "$tmp/layers" > "$tmp/manifest.json"
+        oras blob push "$R@sha256:$EMPTY_DIGEST" "$tmp/cfg" > /dev/null 2> "$tmp/err" &&
+          oras manifest push "$R:$commit" "$tmp/manifest.json" > /dev/null 2>> "$tmp/err" ||
+          err="推送清单失败：$(clean "$(tail -1 "$tmp/err")")"
+      fi
+      if [ -n "$err" ]; then
+        report+="### ❌ \`$name@$rev\`"$'\n'"$err（已推送的文件会保留，评论 \`/retry\` 可续传）"$'\n\n'
+        fail=$((fail + 1)); echo "::endgroup::"; continue
+      fi
+      status="同步完成（$nfiles 个文件，复用已有 $reused 个）"
+    fi
+
+    # 分支名标签指向本次提交；提交 sha 标签不可变，可用于固定版本
+    [ "$rev" = "$commit" ] || oras tag "$R:$commit" "$rev" > /dev/null 2>&1 || true
+    local pub="已设为公开，无需登录即可下载"
+    set_public_repo "$repo" || pub="⚠️ 设为公开失败，下载前可能需要登录"
+    short=${name#*/}
+    local arg=$name; [ "$rev" = main ] || arg="$name@$rev"
+    report+="$(cat <<EOF
+### ✅ \`huggingface.co/$arg\`
+$status · 共 $(human "$total") · 提交 \`${commit:0:12}\` · $pub
+
+\`\`\`sh
+# 下载到 ./$short（断点续传、逐个校验 sha256）
+curl -fsSL $TOOLS_URL/hf-pull.sh | MIRROR=$REGISTRY/$NAMESPACE bash -s -- $arg
+
+# vLLM 本机运行
+vllm serve ./$short --served-model-name $name
+
+# 或者用容器（vllm/vllm-openai 镜像可在本仓库同步）
+docker run --gpus all -p 8000:8000 -v "\$PWD/$short:/models/$short" \\
+  $REGISTRY/$NAMESPACE/docker.io/vllm/vllm-openai:latest --model /models/$short --served-model-name $name
+\`\`\`
+
+EOF
+)"$'\n\n'
+    ok=$((ok + 1))
+    echo "::endgroup::"
+  done <<< "${MODELS:-}"
+
+  finish "$report" "$ok" "$fail"
+}
+
+case "${1:-}" in
+  prepare) prepare ;;
+  sync) sync ;;
+  failed) failed ;;
+  *) echo "用法：$0 prepare|sync|failed" >&2; exit 2 ;;
+esac

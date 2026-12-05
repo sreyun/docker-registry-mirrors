@@ -58,6 +58,8 @@ def main():
         kind, rest = "image", name
         if name.startswith("files/"):
             kind, rest = "file", name[len("files/"):]
+        elif name.startswith("models/huggingface.co/"):  # models/<域名>/...  HuggingFace 模型
+            kind, rest = "hf", name[len("models/"):]
         host = rest.split("/", 1)[0]
         if "/" not in rest or not ("." in host or ":" in host) or not r.get("is_public"):
             continue
@@ -82,6 +84,7 @@ def main():
     images = [it for it in items if it["kind"] == "image"]
     models = [it for it in items if it["kind"] == "model"]
     files = [it for it in items if it["kind"] == "file"]
+    hfs = [it for it in items if it["kind"] == "hf"]
     groups = defaultdict(list)
     for it in images:
         groups[it["source"].split("/", 1)[0]].append(it)
@@ -98,13 +101,15 @@ def main():
     lines = [
         "# 已同步清单",
         "",
-        f"> 由工作流自动生成，请勿手动编辑 · 镜像 **{len(images)}** 个 · Ollama 模型 **{len(models)}** 个 · 文件仓库 **{len(files)}** 个 · 更新于 {now}",
+        f"> 由工作流自动生成，请勿手动编辑 · 镜像 **{len(images)}** 个 · Ollama 模型 **{len(models)}** 个 · HuggingFace 模型 **{len(hfs)}** 个 · 文件仓库 **{len(files)}** 个 · 更新于 {now}",
         "",
         "按 `Ctrl + F` 搜索。没有找到？"
-        f"[同步镜像 / 模型]({new_issue}sync-image.yml) · [同步文件]({new_issue}sync-file.yml)",
+        f"[同步镜像 / Ollama 模型]({new_issue}sync-image.yml) · [同步 HuggingFace 模型]({new_issue}sync-model.yml) · "
+        f"[同步文件]({new_issue}sync-file.yml)",
         "",
         "- [容器镜像](#容器镜像)",
         "- [Ollama 模型](#ollama-模型)",
+        "- [HuggingFace 模型（vLLM）](#huggingface-模型vllm)",
         "- [文件（GitHub Release）](#文件github-release)",
         "",
         "## 容器镜像",
@@ -122,6 +127,14 @@ def main():
     else:
         lines += ["暂无。", ""]
 
+    lines += ["## HuggingFace 模型（vLLM）", "",
+              "下载：`curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/hf-pull.sh | bash -s -- <组织>/<模型>`，"
+              "然后 `vllm serve ./<模型>`。标签为分支名与完整提交 sha。", ""]
+    if hfs:
+        lines += [*header, *(row(it, it["source"].split("/", 1)[1]) for it in hfs), ""]
+    else:
+        lines += ["暂无。", ""]
+
     lines += ["## 文件（GitHub Release）", "",
               "下载：`curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/file-pull.sh | bash -s -- <GitHub 下载地址>`。"
               "标签格式为 `<Release 标签>__<文件名>`。", ""]
@@ -133,7 +146,7 @@ def main():
 
     with open("IMAGES.md", "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
-    print(f"{len(images)} images, {len(models)} models, {len(files)} file repos")
+    print(f"{len(images)} images, {len(models)} ollama, {len(hfs)} hf, {len(files)} file repos")
 
 
 if __name__ == "__main__":

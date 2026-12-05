@@ -4,6 +4,7 @@
 >
 > - 🐳 **容器镜像**：Docker Hub / GHCR / GCR / Quay / registry.k8s.io 等，支持多架构
 > - 🦙 **Ollama 模型**：qwen3、gpt-oss、deepseek-r1 等，一行命令下载后直接 `ollama run`
+> - 🤗 **HuggingFace 模型**：下载后直接 `vllm serve`，配合同步好的 vLLM 镜像即可在国内部署推理服务
 > - 📦 **GitHub Release 文件**：kubectl 插件、k9s、各种 CLI 工具的安装包
 
 <div align="center">
@@ -25,6 +26,7 @@
 - [快速开始：拉取已同步的镜像](#-快速开始拉取已同步的镜像)
 - [请求同步新镜像](#-请求同步新镜像)
 - [Ollama 模型](#-ollama-模型)
+- [HuggingFace 模型（vLLM）](#-huggingface-模型vllm)
 - [GitHub Release 文件](#-github-release-文件)
 - [在 Kubernetes / Compose 中使用](#-在-kubernetes--compose-中使用)
 - [Fork 部署你自己的同步服务](#-fork-部署你自己的同步服务)
@@ -68,7 +70,7 @@ docker pull swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:la
 docker tag  swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:latest vllm/vllm-openai:latest
 ```
 
-> 🔎 **是否已同步？** 打开 [已同步清单 IMAGES.md](IMAGES.md)（镜像、模型、文件），按 `Ctrl + F` 搜索（清单从 SWR 自动生成，每次同步后刷新）；没有就按下一节提交。脚本 / 工具可以读取机器可读版 [images.json](images.json)。
+> 🔎 **是否已同步？** 打开 [已同步清单 IMAGES.md](IMAGES.md)（镜像、Ollama / HuggingFace 模型、文件），按 `Ctrl + F` 搜索（清单从 SWR 自动生成，每次同步后刷新）；没有就按下一节提交。脚本 / 工具可以读取机器可读版 [images.json](images.json)。
 
 ---
 
@@ -131,6 +133,37 @@ ollama run qwen3:0.6b
 
 ---
 
+## 🤗 HuggingFace 模型（vLLM）
+
+用 [Sync Model 模板](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-model.yml) 同步，标题写模型名（也可以直接粘贴模型页网址）：
+
+```
+huggingface.co/Qwen/Qwen3-0.6B
+```
+
+同步完成后下载并用 vLLM 启动：
+
+```bash
+# 下载到 ./Qwen3-0.6B（断点续传，逐个校验 sha256；需要 curl 与 python3）
+curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/hf-pull.sh | bash -s -- Qwen/Qwen3-0.6B
+
+# 本机 vLLM
+vllm serve ./Qwen3-0.6B --served-model-name Qwen/Qwen3-0.6B
+
+# 或者用同步好的 vLLM 镜像（先用 Sync Image 同步需要的 vllm/vllm-openai 标签）
+docker run --gpus all -p 8000:8000 -v "$PWD/Qwen3-0.6B:/models/Qwen3-0.6B" \
+  swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:latest \
+  --model /models/Qwen3-0.6B --served-model-name Qwen/Qwen3-0.6B
+```
+
+- 每个文件作为一层存进 `swr.cn-east-3.myhuaweicloud.com/sreyun/models/huggingface.co/<组织>/<模型>`（小写），标签是分支名和完整提交 sha；固定版本时写 `Qwen/Qwen3-0.6B@<提交 sha>`。
+- 同步时逐个文件流式上传，大文件按 HuggingFace 提供的 sha256 断点续传：中断后评论 `/retry`，已上传的文件会跳过。
+- 单个模型默认不超过 40 GB（仓库变量 `HF_MAX_GB` 可调），一次最多 3 个；受限（gated）和私有模型无法同步。
+- 下载下来的就是普通模型目录，Transformers、SGLang、llama.cpp 转换脚本等同样可用。
+- 也可以用国内现成的源：vLLM 设置 `VLLM_USE_MODELSCOPE=True` 从 [ModelScope](https://modelscope.cn/) 下载，或设置 `HF_ENDPOINT=https://hf-mirror.com`。
+
+---
+
 ## 📦 GitHub Release 文件
 
 国内下载 `github.com/.../releases/download/...` 很慢，可以用 [Sync File 模板](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml) 同步，标题写下载地址（一次最多 10 个，单个不超过 2 GiB）：
@@ -186,7 +219,7 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
    | `NAMESPACE` | Secret | SWR 组织名，如 `sreyun` |
    | `ALLOW_PUBLIC_SYNC` | Variable（可选） | 设为 `true` 允许任何人通过 Issue 触发同步 |
 
-3. 在 **Issues → Labels** 中创建标签 `sync image`、`sync image succeeded`、`sync image failure`，以及文件同步用的 `sync file`、`sync file succeeded`、`sync file failure`。
+3. 在 **Issues → Labels** 中创建标签 `sync image`、`sync image succeeded`、`sync image failure`，以及 `sync file`、`sync model` 两组对应的 `succeeded` / `failure` 标签。可选变量 `HF_MAX_GB` 设置单个 HuggingFace 模型的大小上限（默认 40）。
 4. 用 Sync Image 模板提一个 Issue 测试。
 
 **仓库结构**
@@ -195,9 +228,11 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 |------|------|
 | `.github/workflows/target-image-sync.yml` | 镜像与 Ollama 模型同步（Issue / `/retry` 评论 / 手动触发） |
 | `.github/workflows/file-sync.yml` | GitHub Release 文件同步（Issue / `/retry` 评论 / 手动触发） |
+| `.github/workflows/hf-sync.yml` | HuggingFace 模型同步（Issue / `/retry` 评论 / 手动触发） |
 | `.github/workflows/update-index.yml` | 同步完成后从 SWR 生成 `IMAGES.md` 与 `images.json` |
 | `.github/scripts/sync-image.sh` | 镜像名校验、skopeo / oras 复制、设为公开、回复结果 |
 | `.github/scripts/sync-file.sh` | 下载地址校验、下载并 oras push、回复下载命令 |
+| `.github/scripts/sync-hf.sh`、`hf_plan.py` | HF 模型逐文件流式同步、生成 OCI 清单、断点续传 |
 | `.github/scripts/common.sh` | 两个同步脚本共用的回复、权限、关闭 issue 等函数 |
 | `.github/scripts/swr-login.sh` | 由 AK/SK 计算 SWR 长期登录凭据并登录 |
 | `.github/scripts/manifest_info.py` | 解析架构列表与镜像大小，用于回复 |
@@ -206,6 +241,7 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 | `.github/workflows/ks-v4.1.3-sync.yml` | KubeSphere v4.1.3 全套镜像的批量同步（手动触发） |
 | `tools/ollama-pull.sh` | 客户端：从 SWR 下载 Ollama 模型到本机 |
 | `tools/file-pull.sh` | 客户端：从 SWR 下载已同步的 GitHub Release 文件 |
+| `tools/hf-pull.sh` | 客户端：从 SWR 下载 HuggingFace 模型并还原成模型目录 |
 | `dockerproxy/` | 自建实时镜像代理的部署文档 |
 
 ---
