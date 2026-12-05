@@ -78,6 +78,19 @@ finish() {
   fi
 }
 
+# 复制到额外同步目标（见 extra-target.sh；未配置 EXTRA_REGISTRY 时什么也不做），输出一行回复文字。
+# $1 主目标完整引用（含标签或摘要） $2 命名空间下的路径（含标签或摘要）
+extra_copy() {
+  [ -n "${EXTRA_REGISTRY:-}" ] || return 0
+  local p=$2 repo ref out
+  if [[ $p == *@sha256:* ]]; then repo=${p%@*} ref=${p#*@}; else repo=${p%:*} ref=${p##*:}; fi
+  if out=$(bash "$(dirname "${BASH_SOURCE[0]}")/extra-target.sh" "$1" "$repo" "$ref" 2>&1); then
+    printf '额外目标：`%s`' "$(clean "$out")"
+  else
+    printf '⚠️ 额外目标复制失败：%s' "$(clean "$out")"
+  fi
+}
+
 # 提交同步前检查上游是否存在（swr-mirror check）：不存在的移出列表，并给出原因与纠正建议；
 # 网络问题等无法确认的照常同步。
 # 用法：upstream_filter <检查时加的前缀> <每行一项的列表>

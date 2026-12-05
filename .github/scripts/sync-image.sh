@@ -145,6 +145,8 @@ sync() {
 
     local pub="已设为公开，无需登录即可拉取"
     set_public "$path" || pub="⚠️ 设为公开失败，拉取前可能需要 docker login $REGISTRY"
+    local extra
+    extra=$(extra_copy "$target" "$path")
     if $model; then
       local m=${img#"$OLLAMA_HOST"/}; m=${m#library/}
       # Ollama 客户端无法直接从 SWR 拉取（换 token 时 SWR 不认它的签名），用脚本下载到本机模型目录
@@ -166,7 +168,7 @@ docker-compose：\`image: $target\`
 EOF
 )"
     fi
-    report+="### ✅ \`$img\`"$'\n'"$status · 类型/架构：$archs · 大小约 $size · $pub"$'\n'"摘要 \`$digest\`"$'\n\n'"$usage"$'\n\n'
+    report+="### ✅ \`$img\`"$'\n'"$status · 类型/架构：$archs · 大小约 $size · $pub"$'\n'"摘要 \`$digest\`"$'\n'"${extra:+$extra$'\n'}"$'\n'"$usage"$'\n\n'
     ok=$((ok + 1))
     echo "::endgroup::"
   done <<< "${IMAGES:-}"

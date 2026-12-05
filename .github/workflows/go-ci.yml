@@ -67,6 +67,29 @@ jobs:
           swr-mirror file https://github.com/derailed/k9s/releases/download/v0.32.5/checksums.sha256 -o k9s.sha256
           test -s k9s.sha256
 
+      - name: 额外同步目标（本地 registry）
+        run: |
+          bash .github/scripts/install-tools.sh
+          docker run -d -p 5000:5000 --name registry registry:2
+          for i in $(seq 30); do curl -fs http://localhost:5000/v2/ >/dev/null && break; sleep 1; done
+          export EXTRA_REGISTRY=localhost:5000 EXTRA_NAMESPACE=mirror EXTRA_PLAIN_HTTP=true
+          # 多架构镜像：两种布局都要保持摘要不变
+          src=swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/busybox:1.37
+          want=$(oras manifest fetch --descriptor "$src" | jq -r .digest)
+          for layout in nested flat; do
+            out=$(EXTRA_LAYOUT=$layout bash .github/scripts/extra-target.sh "$src" docker.io/library/busybox 1.37)
+            got=$(oras manifest fetch --plain-http --descriptor "$out" | jq -r .digest)
+            echo "$layout: $out $got"
+            [ "$got" = "$want" ] || { echo "摘要不一致：$got != $want"; exit 1; }
+          done
+          # 文件制品
+          fsrc=swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/jqlang/jq:jq-1.8.2__jq-linux-amd64
+          out=$(bash .github/scripts/extra-target.sh "$fsrc" files/github.com/jqlang/jq jq-1.8.2__jq-linux-amd64)
+          oras manifest fetch --plain-http "$out" | jq -e '.layers[0].annotations["org.opencontainers.image.title"] == "jq-linux-amd64"'
+          # 未配置时什么也不做；不合法的路径被拒绝
+          EXTRA_REGISTRY= bash .github/scripts/extra-target.sh "$src" docker.io/library/busybox 1.37
+          if bash .github/scripts/extra-target.sh "$src" 'x/$(id)' 1; then exit 1; fi
+
       - name: 未同步时的提示
         run: |
           if swr-mirror image docker.io/library/nonexistent-image-xyz:1 2> err.txt; then exit 1; fi

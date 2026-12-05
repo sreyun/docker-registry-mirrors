@@ -79,11 +79,11 @@ func swrCleanup(ctx context.Context, c *huaweicloud.Client, namespace string, ar
 		return err
 	}
 	cutoff := time.Now().AddDate(0, 0, -*days)
-	var total, synced, stale int64
+	// 报告会出现在公开仓库的 Actions 摘要中：只统计同步来的仓库，不透露命名空间里其他镜像的数量与占用
+	var synced, stale int64
 	var nSynced, nStale, deleted int
 	var rows []string
 	for _, r := range repos {
-		total += r.Size
 		name := strings.ReplaceAll(r.Name, "$", "/")
 		if !syncedRepo(name) {
 			continue
@@ -113,7 +113,7 @@ func swrCleanup(ctx context.Context, c *huaweicloud.Client, namespace string, ar
 		}
 	}
 	fmt.Printf("## SWR 存储占用（命名空间 %s）\n\n", namespace)
-	fmt.Printf("- 全部仓库：%d 个，%s\n- 同步来的仓库：%d 个，%s\n", len(repos), progress.Human(total), nSynced, progress.Human(synced))
+	fmt.Printf("- 同步来的仓库：%d 个，%s\n", nSynced, progress.Human(synced))
 	fmt.Printf("- 超过 %d 天未更新的同步标签：%d 个，约 %s", *days, nStale, progress.Human(stale))
 	if *apply {
 		fmt.Printf("，已删除 %d 个", deleted)

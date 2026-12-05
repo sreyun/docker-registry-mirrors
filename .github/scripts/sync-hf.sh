@@ -130,11 +130,17 @@ sync() {
     [ "$rev" = "$commit" ] || oras tag "$R:$commit" "$rev" > /dev/null 2>&1 || true
     local pub="已设为公开，无需登录即可下载"
     set_public_repo "$repo" || pub="⚠️ 设为公开失败，下载前可能需要登录"
+    local extra=""
+    if [ -n "${EXTRA_REGISTRY:-}" ]; then # 额外目标：提交 sha 与分支名两个标签都复制（第二次只传清单）
+      extra=$(extra_copy "$R:$commit" "$repo:$commit")
+      [ "$rev" = "$commit" ] || extra_copy "$R:$commit" "$repo:$rev" > /dev/null || true
+    fi
     short=${name#*/}
     local arg=$name; [ "$rev" = main ] || arg="$name@$rev"
     report+="$(cat <<EOF
 ### ✅ \`huggingface.co/$arg\`
 $status · 共 $(human "$total") · 提交 \`${commit:0:12}\` · $pub
+${extra}
 
 \`\`\`sh
 # 下载到 ./$short（断点续传、逐个校验 sha256）

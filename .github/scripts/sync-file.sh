@@ -117,11 +117,14 @@ sync() {
 
     local pub="已设为公开，无需登录即可下载"
     set_public_repo "$repo" || pub="⚠️ 设为公开失败，下载前可能需要登录"
+    local extra
+    extra=$(extra_copy "$target" "$repo:$tag")
     report+="$(cat <<EOF
 ### ✅ \`$file\`
 来源 $u
 $status · 大小 $(human "$size") · $pub
 sha256 \`${digest#sha256:}\`
+${extra}
 
 \`\`\`sh
 curl -fsSL $TOOLS_URL/file-pull.sh | MIRROR=$REGISTRY/$NAMESPACE bash -s -- $u
