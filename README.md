@@ -6,6 +6,8 @@
 > - 🦙 **Ollama 模型**：qwen3、gpt-oss、deepseek-r1 等，一行命令下载后直接 `ollama run`
 > - 🤗 **HuggingFace 模型**：下载后直接 `vllm serve`，配合同步好的 vLLM 镜像即可在国内部署推理服务
 > - 📦 **GitHub Release 文件**：kubectl 插件、k9s、各种 CLI 工具的安装包
+>
+> 🏠 **可自托管**：Fork 后一条命令完成初始化，同步到你自己的华为云，还可以同时复制到阿里云 ACR、腾讯云 TCR、Harbor 或内网仓库。HuggingFace 模型按 [CNCF ModelPack](https://github.com/modelpack/model-spec) 规范存放，可以和 modctl 等工具直接配合使用。
 
 <div align="center">
 
@@ -102,7 +104,8 @@ curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools
 | `swr-mirror hf Qwen/Qwen3-0.6B` | 下载 HuggingFace 模型目录，之后直接 `vllm serve`；依次尝试镜像仓库 → ModelScope → hf-mirror.com |
 | `swr-mirror file <GitHub Release 地址>` | 下载 Release 文件；没同步时直接从 GitHub 下载 |
 | `swr-mirror search vllm` | 搜索已同步的镜像、模型与文件 |
-| `swr-mirror request <名称或地址>...` | 在浏览器中打开已填好标题的同步请求，自动选择模板 |
+| `swr-mirror check <名称或地址>...` | 检查上游是否存在；写错时给出纠正建议（漏写用户名、近似标签、近似版本或文件名） |
+| `swr-mirror request <名称或地址>...` | 先检查上游，再在浏览器中打开已填好标题的同步请求，自动选择模板 |
 
 - **多源回退**：已同步的内容优先从国内镜像仓库下载，并逐个校验 sha256；没同步的自动换下一个来源，不用等同步。`--source` 可以指定只用某个来源，例如 `--source modelscope`。
 - **下载更稳更快**：大文件分段并行下载（`-c` 设置连接数，默认 4），`hf` 还会同时下载多个文件（`-j`，默认 3）。中断后重新运行会断点续传；只对网络中断、超时、429、5xx 这类临时错误按指数退避重试。
@@ -128,6 +131,16 @@ curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools
 - 省略域名默认 `docker.io`，省略标签默认 `latest`；官方镜像可只写 `nginx:1.27`。
 - Docker Hub **非官方镜像必须写「用户名/镜像名」**：✅ `docker.io/vllm/vllm-openai:qwen4` ❌ `docker.io/vllm-openai:qwen4`。
 - 支持 `@sha256:` 摘要；私有镜像（需要登录才能拉取）无法同步。
+
+**提交前自动检查**：同步开始前会先确认上游确实存在。名字写错（比如 Docker Hub 非官方镜像漏写用户名、标签不存在）时，机器人会跳过该项，并在 Issue 里给出"你要的是不是"的建议，例如：
+
+```
+- docker.io/library/vllm-openai:qwen4：Docker Hub 上没有官方镜像 vllm-openai；非官方镜像要写成「用户名/镜像名」
+  你要的是不是：
+  - docker.io/vllm/vllm-openai:qwen4
+```
+
+本地也可以先用 `swr-mirror check <名称>` 检查。
 
 **失败重试 / 代为同步**：在 Issue 下评论 `/retry`（或 `/sync`），会按 Issue **当前标题**重新同步。镜像名写错时，先修改标题再评论即可，不用新建 Issue。
 
@@ -195,6 +208,14 @@ docker run --gpus all -p 8000:8000 -v "$PWD/Qwen3-0.6B:/models/Qwen3-0.6B" \
 ```
 
 - 每个文件作为一层存进 `swr.cn-east-3.myhuaweicloud.com/sreyun/models/huggingface.co/<组织>/<模型>`（小写），标签是分支名和完整提交 sha；固定版本时写 `Qwen/Qwen3-0.6B@<提交 sha>`。
+- 清单符合 [CNCF ModelPack](https://github.com/modelpack/model-spec) 规范：每层按用途标记为权重、权重配置、文档或代码，config 记录来源、提交与许可证。因此也可以直接用 ModelPack 生态的工具，例如只下载部分文件：
+
+  ```bash
+  modctl fetch swr.cn-east-3.myhuaweicloud.com/sreyun/models/huggingface.co/qwen/qwen3-0.6b:main \
+    --output ./Qwen3-0.6B --patterns '*.json'
+  ```
+
+  v1.1 及以前同步的模型，再次同步时会复用已有文件，自动升级为 ModelPack 格式。
 - 同步时逐个文件流式上传，大文件按 HuggingFace 提供的 sha256 断点续传：中断后评论 `/retry`，已上传的文件会跳过。
 - 单个模型默认不超过 40 GB（仓库变量 `HF_MAX_GB` 可调），一次最多 3 个；受限（gated）和私有模型无法同步。
 - 下载下来的就是普通模型目录，Transformers、SGLang、llama.cpp 转换脚本等同样可用。
@@ -245,47 +266,80 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 
 ## 🍴 Fork 部署你自己的同步服务
 
-想同步到自己的华为云账号（不受成员限制、自定义命名空间）：
+想同步到自己的云账号（自定义命名空间、团队私有使用、或同步进内网仓库）：
 
 1. Fork 本仓库，在华为云 [SWR 控制台](https://console.huaweicloud.com/swr/) 创建组织（即命名空间）。
-2. 在 **Settings → Secrets and variables → Actions** 中添加：
+2. 在 Fork 出来的仓库目录里运行一键初始化（需要已登录的 [GitHub CLI](https://cli.github.com/)）：
 
-   | 名称 | 类型 | 说明 |
-   |------|------|------|
-   | `HW_ACCESS_KEY` | Secret | 华为云 AK（建议使用仅有 SWR 权限的 IAM 子用户） |
-   | `HW_SECRET_KEY` | Secret | 华为云 SK；登录密码运行时由 AK/SK 计算，无需另存 |
-   | `REGISTRY` | Secret | 如 `swr.cn-east-3.myhuaweicloud.com` |
-   | `NAMESPACE` | Secret | SWR 组织名，如 `sreyun` |
-   | `ALLOW_PUBLIC_SYNC` | Variable（可选） | 设为 `true` 允许任何人通过 Issue 触发同步 |
+   ```bash
+   bash tools/setup-fork.sh --registry swr.cn-east-3.myhuaweicloud.com --namespace <你的组织名>
+   ```
 
-3. 在 **Issues → Labels** 中创建标签 `sync image`、`sync image succeeded`、`sync image failure`，以及 `sync file`、`sync model` 两组对应的 `succeeded` / `failure` 标签。可选变量 `HF_MAX_GB` 设置单个 HuggingFace 模型的大小上限（默认 40）。
-4. 用 Sync Image 模板提一个 Issue 测试。
+   它会开启 Issues 与 Actions（Fork 默认关闭）、创建 9 个同步标签、设置仓库变量，并提示录入缺少的密钥（输入不回显）。
+3. 用 Sync Image 模板提一个 Issue 测试，例如标题 `docker.io/library/busybox:1.37`。
+
+**配置项**（脚本会自动设置，也可以在 **Settings → Secrets and variables → Actions** 手动维护）：
+
+| 名称 | 类型 | 说明 |
+|------|------|------|
+| `HW_ACCESS_KEY` / `HW_SECRET_KEY` | Secret | 华为云 AK / SK，建议使用只授予 SWR 权限的 IAM 子用户；只交给本仓库源码编译的 swr-mirror 使用 |
+| `REGISTRY` | Variable | SWR 地址，如 `swr.cn-east-3.myhuaweicloud.com` |
+| `NAMESPACE` | Variable | SWR 组织名 |
+| `ALLOW_PUBLIC_SYNC` | Variable（可选） | `true` 时允许任何人通过 Issue 触发同步（默认只允许仓库成员） |
+| `HF_MAX_GB` | Variable（可选） | 单个 HuggingFace 模型的大小上限，默认 40 |
+| `EXTRA_REGISTRY` / `EXTRA_NAMESPACE` | Variable（可选） | 额外同步目标，见下文 |
+| `EXTRA_LAYOUT` | Variable（可选） | `nested`（默认）或 `flat` |
+| `EXTRA_USERNAME` / `EXTRA_PASSWORD` | Secret（可选） | 额外同步目标的登录凭据 |
+
+> 从旧版本升级的 Fork：`REGISTRY`、`NAMESPACE` 已从 Secret 改为 Variable（它们不是敏感信息，存为 Secret 会导致日志里仓库名被打码），请重新运行 `setup-fork.sh` 或手动添加这两个变量。
+
+### 额外同步目标：阿里云 ACR / 腾讯云 TCR / Harbor / 内网仓库
+
+主目标（华为云 SWR）同步成功后，再用 `oras copy` 把同一份内容原样复制到另一个镜像仓库，摘要保持不变，镜像（含多架构）、Ollama 模型、文件、HuggingFace 模型都适用。复制失败只会在回复里标出警告，不影响主目标。
+
+```bash
+bash tools/setup-fork.sh --registry swr.cn-east-3.myhuaweicloud.com --namespace myorg \
+  --extra-registry registry.cn-hangzhou.aliyuncs.com --extra-namespace myorg --extra-layout flat
+```
+
+- 阿里云 ACR、腾讯云 TCR 的个人版一般不支持多级仓库名，用 `--extra-layout flat`：`docker.io/library/nginx` 存为 `docker.io_library_nginx`。企业版和 Harbor 可以用默认的 `nested`。
+- 目标仓库是否公开由对应平台控制：阿里云可在命名空间设置里把"默认仓库类型"设为公开。
+- 个人版仓库是否接受文件、模型这类 OCI 制品因平台而异，不接受时只会出现警告。
+
+### 批量同步与存储报告
+
+- **Batch Image Sync**（`batch-sync.yml`）：按 `.github/sync-lists/` 下的列表文件批量同步，可以指定目标仓库、命名空间以及是否去掉源域名。默认同步 KubeSphere v4.1.3 全套镜像到 `swr.cn-east-2.myhuaweicloud.com/ks/`。
+- **SWR Storage Report**（`swr-cleanup.yml`）：每月生成同步内容的存储占用报告，列出长期未更新的标签。手动运行并勾选 `apply` 才会删除；只处理同步来的仓库，命名空间里你自己推送的镜像不会被列出或删除。
 
 **仓库结构**
 
 | 路径 | 作用 |
 |------|------|
 | `.github/workflows/target-image-sync.yml` | 镜像与 Ollama 模型同步（Issue / `/retry` 评论 / 手动触发） |
-| `.github/workflows/file-sync.yml` | GitHub Release 文件同步（Issue / `/retry` 评论 / 手动触发） |
-| `.github/workflows/hf-sync.yml` | HuggingFace 模型同步（Issue / `/retry` 评论 / 手动触发） |
-| `.github/workflows/update-index.yml` | 同步完成后从 SWR 生成 `IMAGES.md` 与 `images.json` |
-| `.github/scripts/sync-image.sh` | 镜像名校验、skopeo / oras 复制、设为公开、回复结果 |
-| `.github/scripts/sync-file.sh` | 下载地址校验、下载并 oras push、回复下载命令 |
-| `.github/scripts/sync-hf.sh` | HF 模型逐文件流式同步、生成 CNCF ModelPack 清单（swr-mirror modelpack）、断点续传 |
-| `.github/scripts/common.sh` | 两个同步脚本共用的回复、权限、关闭 issue 等函数 |
-| `.github/scripts/swr-login.sh` | 由 AK/SK 计算 SWR 长期登录凭据并登录 |
-| `.github/scripts/manifest_info.py` | 解析架构列表与镜像大小，用于回复 |
-| `.github/scripts/build-index.py` | 调用 SWR API 生成已同步清单（只收录同步来的公开内容） |
-| `.github/scripts/install-tools.sh` | 安装 skopeo、oras（校验 sha256）与华为云 CLI |
-| `.github/workflows/batch-sync.yml`、`.github/sync-lists/` | 按列表文件批量同步（默认 KubeSphere v4.1.3 全套镜像，手动触发） |
-| `tools/ollama-pull.sh` | 客户端：从 SWR 下载 Ollama 模型到本机 |
-| `tools/file-pull.sh` | 客户端：从 SWR 下载已同步的 GitHub Release 文件 |
-| `tools/hf-pull.sh` | 客户端：从 SWR 下载 HuggingFace 模型并还原成模型目录 |
-| `cmd/swr-mirror/`、`internal/` | 命令行工具 swr-mirror（Go，仅依赖标准库） |
-| `.goreleaser.yaml`、`packaging/windows/` | 打包配置：zip / tar.gz / deb / rpm / apk 与 MSI |
+| `.github/workflows/file-sync.yml` | GitHub Release 文件同步 |
+| `.github/workflows/hf-sync.yml` | HuggingFace 模型同步（CNCF ModelPack 格式） |
+| `.github/workflows/batch-sync.yml`、`.github/sync-lists/` | 按列表文件批量同步（默认 KubeSphere v4.1.3） |
+| `.github/workflows/update-index.yml` | 同步完成后生成 `IMAGES.md` 与 `images.json` |
+| `.github/workflows/swr-cleanup.yml` | 存储占用报告与过期标签清理（默认只报告） |
 | `.github/workflows/release.yml` | 推送 `v*` 标签时构建并发布安装包，同步到国内镜像仓库 |
-| `.github/workflows/go-ci.yml` | Go 代码的 vet、测试与交叉编译检查 |
+| `.github/workflows/go-ci.yml` | Go 测试、交叉编译与联网冒烟测试 |
+| `.github/actions/swr-mirror/` | 从当前提交编译 swr-mirror，供各工作流使用 |
+| `.github/scripts/sync-image.sh`、`sync-file.sh`、`sync-hf.sh` | 各类同步流程：校验、复制、设为公开、回复结果 |
+| `.github/scripts/common.sh` | 共用函数：回复、权限、上游检查、额外目标 |
+| `.github/scripts/extra-target.sh` | 复制到额外同步目标 |
+| `.github/scripts/swr-login.sh` | 由 AK/SK 计算 SWR 长期登录凭据并登录 |
+| `.github/scripts/build-index.py`、`manifest_info.py` | 生成已同步清单；解析架构与大小用于回复 |
+| `.github/scripts/install-tools.sh` | 安装 skopeo 与 oras（校验 sha256） |
+| `cmd/swr-mirror/` | 命令行工具，以及工作流使用的内部命令（`normalize`、`check`、`swr`、`modelpack`） |
+| `internal/names` | 名称规范化：命令行工具与同步工作流共用的唯一实现 |
+| `internal/upstream` | 上游存在性检查与纠正建议 |
+| `internal/huaweicloud` | SWR 管理接口（AK/SK 签名），取代华为云 CLI |
+| `internal/modelpack` | CNCF ModelPack 清单生成 |
+| `internal/registry`、`internal/download`、`internal/hfsource` | Registry 客户端、下载引擎、多源模型列表 |
+| `.goreleaser.yaml`、`packaging/windows/` | 打包配置：zip / tar.gz / deb / rpm / apk 与 MSI |
 | `tools/install.sh`、`tools/install.ps1` | 一行命令安装 swr-mirror |
+| `tools/setup-fork.sh` | Fork 后一键初始化 |
+| `tools/*-pull.sh` | 不安装程序时使用的下载脚本 |
 | `dockerproxy/` | 自建实时镜像代理的部署文档 |
 
 ---
