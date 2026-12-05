@@ -63,15 +63,15 @@ jobs:
         env:
           AK: ${{ secrets.HW_ACCESS_KEY }}
           SK: ${{ secrets.HW_SECRET_KEY }}
-          REGISTRY: ${{ secrets.REGISTRY }}
+          REGISTRY: ${{ vars.REGISTRY }}
         run: bash .github/scripts/swr-login.sh "$REGISTRY"
 
       - name: 同步文件
         if: steps.prep.outputs.allowed == 'true'
         env:
           URLS: ${{ steps.prep.outputs.urls }}
-          REGISTRY: ${{ secrets.REGISTRY }}
-          NAMESPACE: ${{ secrets.NAMESPACE }}
+          REGISTRY: ${{ vars.REGISTRY }}
+          NAMESPACE: ${{ vars.NAMESPACE }}
           HW_AK: ${{ secrets.HW_ACCESS_KEY }}
           HW_SK: ${{ secrets.HW_SECRET_KEY }}
         run: bash .github/scripts/sync-file.sh sync

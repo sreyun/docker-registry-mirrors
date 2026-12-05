@@ -277,7 +277,7 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 | `.github/scripts/manifest_info.py` | 解析架构列表与镜像大小，用于回复 |
 | `.github/scripts/build-index.py` | 调用 SWR API 生成已同步清单（只收录同步来的公开内容） |
 | `.github/scripts/install-tools.sh` | 安装 skopeo、oras（校验 sha256）与华为云 CLI |
-| `.github/workflows/ks-v4.1.3-sync.yml` | KubeSphere v4.1.3 全套镜像的批量同步（手动触发） |
+| `.github/workflows/batch-sync.yml`、`.github/sync-lists/` | 按列表文件批量同步（默认 KubeSphere v4.1.3 全套镜像，手动触发） |
 | `tools/ollama-pull.sh` | 客户端：从 SWR 下载 Ollama 模型到本机 |
 | `tools/file-pull.sh` | 客户端：从 SWR 下载已同步的 GitHub Release 文件 |
 | `tools/hf-pull.sh` | 客户端：从 SWR 下载 HuggingFace 模型并还原成模型目录 |

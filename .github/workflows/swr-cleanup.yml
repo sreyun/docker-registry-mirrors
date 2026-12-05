@@ -1,0 +1,45 @@
+name: SWR Storage Report
+
+# SWR 存储占用报告，并列出长期未更新的同步标签；手动运行并勾选 apply 时才会删除。
+# 只处理同步来的仓库（<域名>/…、files/…、models/…），命名空间里自己推送的镜像不会被列出或删除。
+on:
+  schedule:
+    - cron: '0 1 1 * *' # 每月 1 日生成一次报告（只读）
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 超过多少天未更新算过期（不少于 30）
+        required: true
+        default: '180'
+      apply:
+        description: 实际删除过期标签（不勾选时只生成报告）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/swr-mirror
+
+      - name: 生成报告
+        env:
+          HW_AK: ${{ secrets.HW_ACCESS_KEY }}
+          HW_SK: ${{ secrets.HW_SECRET_KEY }}
+          REGISTRY: ${{ vars.REGISTRY }}
+          NAMESPACE: ${{ vars.NAMESPACE }}
+          DAYS: ${{ inputs.days || '180' }}
+          APPLY: ${{ github.event_name == 'workflow_dispatch' && inputs.apply }}
+        run: |
+          [[ $DAYS =~ ^[0-9]+$ ]] || { echo "::error::days 必须是数字"; exit 1; }
+          args=(--days "$DAYS")
+          if [ "$APPLY" = true ]; then args+=(--apply); fi
+          swr-mirror swr cleanup "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

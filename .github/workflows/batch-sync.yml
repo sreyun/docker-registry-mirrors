@@ -1,0 +1,83 @@
+name: Batch Image Sync
+
+# 按列表文件批量同步镜像（手动运行，需要仓库写权限）。默认同步 KubeSphere v4.1.3 全套镜像到
+# swr.cn-east-2.myhuaweicloud.com/ks/<去掉域名的路径>，与以前的 ks-v4.1.3-sync 工作流布局一致。
+# 复用 sync-image.sh：自动去重、目标已有相同摘要时跳过、设为公开失败会在报告中标出。
+on:
+  workflow_dispatch:
+    inputs:
+      list:
+        description: 镜像列表文件（.github/sync-lists/ 下，每行一个，# 开头为注释）
+        required: true
+        default: .github/sync-lists/kubesphere-v4.1.3.txt
+      registry:
+        description: 目标仓库地址
+        required: true
+        default: swr.cn-east-2.myhuaweicloud.com
+      namespace:
+        description: 目标命名空间
+        required: true
+        default: ks
+      strip_host:
+        description: 目标路径去掉源域名（ks/kubesphere/x 而不是 ks/docker.io/kubesphere/x）
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/swr-mirror
+
+      - name: 读取列表
+        id: list
+        env:
+          LIST: ${{ inputs.list }}
+          TARGET_REGISTRY: ${{ inputs.registry }}
+          TARGET_NAMESPACE: ${{ inputs.namespace }}
+        run: |
+          [[ $LIST =~ ^\.github/sync-lists/[A-Za-z0-9._-]+\.txt$ && -f $LIST ]] || { echo "::error::列表文件必须是 .github/sync-lists/ 下已存在的 .txt 文件"; exit 1; }
+          [[ $TARGET_REGISTRY =~ ^swr\.[a-z0-9-]+\.myhuaweicloud\.com$ ]] || { echo "::error::目标仓库必须是华为云 SWR 地址"; exit 1; }
+          [[ $TARGET_NAMESPACE =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]] || { echo "::error::命名空间不合法"; exit 1; }
+          images="" bad=0
+          while IFS= read -r line; do
+            line=${line%%#*}; line=$(printf '%s' "$line" | tr -d '[:space:]')
+            [ -n "$line" ] || continue
+            if ref=$(swr-mirror normalize image "$line"); then
+              case $'\n'"$images" in *$'\n'"$ref"$'\n'*) ;; *) images+="$ref"$'\n' ;; esac
+            else
+              echo "::warning::跳过无效的镜像名：$line"; bad=$((bad + 1))
+            fi
+          done < "$LIST"
+          echo "共 $(printf '%s' "$images" | grep -c .) 个镜像，无效 $bad 个"
+          delim="IMAGES_$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+          { echo "images<<$delim"; printf '%s' "$images"; echo "$delim"; } >> "$GITHUB_OUTPUT"
+
+      - name: 安装工具
+        run: bash .github/scripts/install-tools.sh
+
+      - name: 登录 SWR
+        env:
+          AK: ${{ secrets.HW_ACCESS_KEY }}
+          SK: ${{ secrets.HW_SECRET_KEY }}
+          TARGET_REGISTRY: ${{ inputs.registry }}
+        run: bash .github/scripts/swr-login.sh "$TARGET_REGISTRY"
+
+      - name: 同步
+        env:
+          IMAGES: ${{ steps.list.outputs.images }}
+          REGISTRY: ${{ inputs.registry }}
+          NAMESPACE: ${{ inputs.namespace }}
+          TARGET_STRIP_HOST: ${{ inputs.strip_host }}
+          MULTI_ARCH: all
+          HW_AK: ${{ secrets.HW_ACCESS_KEY }}
+          HW_SK: ${{ secrets.HW_SECRET_KEY }}
+        run: bash .github/scripts/sync-image.sh sync

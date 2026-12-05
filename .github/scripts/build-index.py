@@ -2,7 +2,7 @@
 """从华为云 SWR 读取命名空间下的全部镜像，生成 IMAGES.md（人看）与 images.json（工具用）。
 
 用法：build-index.py <仓库地址> <命名空间>
-需要已配置好 hcloud（AK/SK 与区域）。
+仓库列表由 swr-mirror swr list-repos 获取（需要环境变量 HW_AK / HW_SK / REGISTRY / NAMESPACE）。
 """
 import json
 import re
@@ -12,23 +12,14 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 
-PAGE = 100
+
 OLLAMA_HOST = "registry.ollama.ai"
 
 
-def hcloud_list(namespace, offset):
-    out = subprocess.run(
-        ["hcloud", "SWR", "ListReposDetails", f"--namespace={namespace}",
-         f"--limit={PAGE}", f"--offset={offset}"],
-        check=True, capture_output=True, text=True, timeout=120,
-    ).stdout
-    data = json.loads(out)
-    if isinstance(data, dict):  # 不同版本 CLI 可能包一层
-        for key in ("body", "repos", "data"):
-            if isinstance(data.get(key), list):
-                return data[key]
-        raise SystemExit(f"无法识别的 ListReposDetails 返回：{out[:300]}")
-    return data
+def list_repos():
+    """调用 SWR 管理接口列出命名空间下的全部仓库（swr-mirror 负责 AK/SK 签名与翻页）。"""
+    out = subprocess.run(["swr-mirror", "swr", "list-repos"], check=True, capture_output=True, text=True, timeout=600).stdout
+    return json.loads(out) or []
 
 
 def revision_size(registry, repo, tags):
@@ -67,13 +58,7 @@ def human(n):
 
 def main():
     registry, namespace = sys.argv[1], sys.argv[2]
-    repos, offset = [], 0
-    while True:
-        page = hcloud_list(namespace, offset)
-        repos.extend(page)
-        if len(page) < PAGE:
-            break
-        offset += PAGE
+    repos = list_repos()
 
     items = []
     for r in repos:

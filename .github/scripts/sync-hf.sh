@@ -64,8 +64,7 @@ prepare() {
 sync() {
   local ok=0 fail=0 report=""
   tmp=$(mktemp -d) # 全局变量：EXIT trap 在函数返回后执行，读不到 local
-  trap 'rm -rf "${tmp:-}" "$HOME/.hcloud"' EXIT
-  hcloud_setup
+  trap 'rm -rf "${tmp:-}"' EXIT
 
   local m name rev repo R commit kind path size sha got total nfiles reused status err short
   while IFS= read -r m; do

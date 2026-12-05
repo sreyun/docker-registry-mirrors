@@ -73,7 +73,7 @@ jobs:
         env:
           AK: ${{ secrets.HW_ACCESS_KEY }}
           SK: ${{ secrets.HW_SECRET_KEY }}
-          REGISTRY: ${{ secrets.REGISTRY }}
+          REGISTRY: ${{ vars.REGISTRY }}
         run: bash .github/scripts/swr-login.sh "$REGISTRY"
 
       - name: 同步镜像
@@ -81,8 +81,8 @@ jobs:
         env:
           IMAGES: ${{ steps.prep.outputs.images }}
           MULTI_ARCH: ${{ (github.event_name == 'workflow_dispatch' && !inputs.multi_arch) && 'system' || 'all' }}
-          REGISTRY: ${{ secrets.REGISTRY }}
-          NAMESPACE: ${{ secrets.NAMESPACE }}
+          REGISTRY: ${{ vars.REGISTRY }}
+          NAMESPACE: ${{ vars.NAMESPACE }}
           HW_AK: ${{ secrets.HW_ACCESS_KEY }}
           HW_SK: ${{ secrets.HW_SECRET_KEY }}
         run: bash .github/scripts/sync-image.sh sync

@@ -98,16 +98,18 @@ set_public() { # 去掉标签 / 摘要得到仓库名
 sync() {
   local ok=0 fail=0 multi=${MULTI_ARCH:-all} report=""
   tmp=$(mktemp -d) # 全局变量：EXIT trap 在函数返回后执行，读不到 local
-  trap 'rm -rf "${tmp:-}" "$HOME/.hcloud"' EXIT
-  hcloud_setup
+  trap 'rm -rf "${tmp:-}"' EXIT
 
-  local img target status info archs size digest model usage
+  local img path target status info archs size digest model usage
   while IFS= read -r img; do
     [ -n "$img" ] || continue
     if ! [[ $img =~ $REF_RE ]]; then # 纵深防御：prepare 已校验，这里再查一次
       fail=$((fail + 1)); continue
     fi
-    target="$REGISTRY/$NAMESPACE/$img"
+    path=$img
+    # TARGET_STRIP_HOST=true：目标路径去掉域名（KubeSphere 批量同步沿用的 ks/<路径> 布局）
+    if [ "${TARGET_STRIP_HOST:-}" = true ]; then path=${img#*/}; fi
+    target="$REGISTRY/$NAMESPACE/$path"
     model=false; [[ $img == "$OLLAMA_HOST"/* ]] && model=true
     echo "::group::$img"
     if $model; then
@@ -142,7 +144,7 @@ sync() {
     fi
 
     local pub="已设为公开，无需登录即可拉取"
-    set_public "$img" || pub="⚠️ 设为公开失败，拉取前可能需要 docker login $REGISTRY"
+    set_public "$path" || pub="⚠️ 设为公开失败，拉取前可能需要 docker login $REGISTRY"
     if $model; then
       local m=${img#"$OLLAMA_HOST"/}; m=${m#library/}
       # Ollama 客户端无法直接从 SWR 拉取（换 token 时 SWR 不认它的签名），用脚本下载到本机模型目录

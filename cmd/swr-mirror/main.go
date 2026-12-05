@@ -105,8 +105,9 @@ func main() {
 	if os.Args[1] == "--version" || os.Args[1] == "-v" {
 		os.Args[1] = "version"
 	}
-	if os.Args[1] == "normalize" { // 内部命令：供同步工作流使用，不在帮助中列出
-		if err := runNormalize(os.Args[2:]); err != nil {
+	// 内部命令：供同步工作流使用，不在帮助中列出
+	if internal, ok := map[string]func([]string) error{"normalize": runNormalize, "swr": runSWR}[os.Args[1]]; ok {
+		if err := internal(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "错误："+err.Error())
 			os.Exit(1)
 		}

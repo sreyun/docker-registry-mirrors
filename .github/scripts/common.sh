@@ -58,19 +58,12 @@ check_access() {
   fi
 }
 
-# 把 SWR 仓库设为公开；参数是命名空间下的仓库名（不含标签），/ 编码为 %24
+# 把 SWR 仓库设为公开；参数是命名空间下的仓库名（不含标签）。
+# 由 swr-mirror 直接调用 SWR 管理接口（AK/SK 签名），不再依赖无法固定版本的 hcloud。
 set_public_repo() {
-  local resp
-  resp=$(hcloud SWR UpdateRepo --namespace="$NAMESPACE" --repository="${1//\//%24}" --is_public=true 2>&1 || true)
-  [ "$resp" = "{}" ]
+  swr-mirror swr set-public "$1" >/dev/null
 }
 
-hcloud_setup() {
-  local region
-  region=$(printf '%s' "$REGISTRY" | sed -nE 's#^swr\.([a-z0-9-]+)\..*#\1#p')
-  hcloud configure set --cli-profile=default --cli-lang=en --cli-mode=AKSK --cli-region="${region:-cn-east-3}" \
-    --cli-access-key="$HW_AK" --cli-secret-key="$HW_SK" --cli-agree-privacy-statement=true >/dev/null
-}
 
 # 回复汇总结果并关闭 issue；$1 报告 $2 成功数 $3 失败数
 finish() {
