@@ -6,9 +6,10 @@
 #         USAGE: ./DockerProxy_Install.sh
 #
 #   DESCRIPTION: 自建Docker镜像加速服务，基于crproxy项目 一键部署Docker、K8s、ghcr镜像加速\管理服务.
-#   GITHUB: https://github.com/kubesre/docker-registry-mirrors
+#   GITHUB: https://github.com/sreyun/docker-registry-mirrors
 # 
 #  ORGANIZATION: 参考项目：https://github.com/dqzboy/Docker-Proxy/
+#        STATUS: 已停止维护（基于旧版 crproxy v0.1.0），推荐改用 dockerproxy/README.md 中的 Compose 部署
 #===============================================================================
 
 echo
@@ -52,7 +53,7 @@ mkdir -p ${PROXY_DIR}
 cd "${PROXY_DIR}"
 
 # 项目RAW地址
-GITRAW="https://raw.githubusercontent.com/kubesre/docker-registry-mirrors/main/dockerproxy"
+GITRAW="https://raw.githubusercontent.com/sreyun/docker-registry-mirrors/main/dockerproxy"
 
 # 部署的容器名称和镜像版本
 CONTAINER_NAME_LIST=("gateway" "crproxy")
@@ -409,7 +410,7 @@ cat <<EOL > ${PROXY_DIR}/html/index.html
 <head>
     <meta charset="UTF-8">
     <title>Container Registry Proxy</title>
-    <meta http-equiv="refresh" content="0; url=https://github.com/kubesre/docker-registry-mirrors">
+    <meta http-equiv="refresh" content="0; url=https://github.com/sreyun/docker-registry-mirrors">
 </head>
 <body>
  <div style="text-align: center;">
@@ -417,19 +418,10 @@ cat <<EOL > ${PROXY_DIR}/html/index.html
         Prefixes the image used with 'cr.zsm.io'
      </p>
      <p>
-         <b> Source: </b> <a href="https://github.com/kubesre/docker-registry-mirrors">https://github.com/kubesre/docker-registry-mirrors</a>
+         <b> Source: </b> <a href="https://github.com/sreyun/docker-registry-mirrors">https://github.com/sreyun/docker-registry-mirrors</a>
      </p>
  </div>
 </body>
-<script>
-var _hmt = _hmt || [];
-(function() {
-  var hm = document.createElement("script");
-  hm.src = "https://hm.baidu.com/hm.js?24a74e1829c29d7bd728482105e6f638";
-  var s = document.getElementsByTagName("script")[0]; 
-  s.parentNode.insertBefore(hm, s);
-})();
-</script>
 </html>
 EOL
 
@@ -508,7 +500,7 @@ if [[ ${common_alias_domain} -eq 1 ]]; then
     done
 fi
 INFO  
-INFO "代码仓库: https://github.com/kubesre/docker-registry-mirrors"
+INFO "代码仓库: https://github.com/sreyun/docker-registry-mirrors"
 INFO  
 INFO "如果使用的是云服务器，请在安全组中开放80,443端口"
 INFO
@@ -671,7 +663,7 @@ function ADD_GATEWAY(){
         INFO "======================= 配置域名 ======================="
         WARN "网关域名是可以让你以增加前缀的方式拉取源仓库的镜像，配置前请确认域名的[@记录和*记录]已经解析到该服务器！"
         
-        read -e -p "$(INFO '请输入域名(如:kubesre.xyz): ')" gateway_domain
+        read -e -p "$(INFO '请输入域名(如:example.com): ')" gateway_domain
         #read -e -p "$(INFO '请输入网关端点: '${DEFAULT_GATEWAY})" gateway_endpoint
         gateway_endpoint=${gateway_endpoint:-$DEFAULT_GATEWAY}
         SETUP_GATEWAY "$gateway_domain" "$gateway_endpoint"
@@ -721,7 +713,7 @@ function ADD_ALIAS(){
             else
             INFO "======================= 增加别名仓库 ======================="
             WARN "别名仓库是可以让你以替换前缀的方式拉取源仓库的镜像，配置前请确认域名的[*记录]已经解析到该服务器！"
-            read -e -p "$(INFO '请输入别名域名(如:docker.kubesre.xyz): ')" alias_domain
+            read -e -p "$(INFO '请输入别名域名(如:docker.example.com): ')" alias_domain
             read -e -p "$(INFO '请输入别名源(如:docker.io): ')" alias_origin
             read -e -p "$(INFO '请输入网关域名(默认: '${DEFAULT_GATEWAY}'): ')" gateway_domain
             gateway_domain=${gateway_domain:-$DEFAULT_GATEWAY}

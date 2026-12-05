@@ -66,15 +66,13 @@ env:
   # This plugins is for organization owner or repository owner
   OWNERS_PLUGINS: ""
 
+  # 只能填写本仓库的维护者：APPROVERS 可通过评论 /merge 合并 PR
   REVIEWERS: |-
-    yankay
-    wzshiming
+    sreyun
   APPROVERS: |-
-    yankay
-    wzshiming
+    sreyun
   MAINTAINERS: |-
-    yankay
-    wzshiming
+    sreyun
 
   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   GH_REPOSITORY: ${{ github.repository }}
@@ -110,8 +108,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Issue Opened
-        uses: wzshiming/gh-ci-bot@v1
-        if: ${{ github.event_name == 'issues' }}
+        uses: wzshiming/gh-ci-bot@c8a6225c069aaaa0e3095110f4c73f5ffa630042 # v1
+        # 镜像同步 issue 由同步机器人回复，这里不再打招呼
+        if: ${{ github.event_name == 'issues' && !contains(github.event.issue.labels.*.name, 'sync image') }}
         env:
           LOGIN: ${{ github.event.issue.user.login }}
           AUTHOR: ${{ github.event.issue.user.login }}
@@ -126,7 +125,7 @@ jobs:
             我们会尽快跟进.
 
       - name: PR Opened
-        uses: wzshiming/gh-ci-bot@v1
+        uses: wzshiming/gh-ci-bot@c8a6225c069aaaa0e3095110f4c73f5ffa630042 # v1
         if: ${{ github.event_name == 'pull_request_target' }}
         env:
           LOGIN: ${{ github.event.pull_request.user.login }}
@@ -142,7 +141,7 @@ jobs:
             如果 PR 已经准备就绪可以 `/auto-cc` ,我们会尽快跟进.
 
       - name: Issue Commented
-        uses: wzshiming/gh-ci-bot@v1
+        uses: wzshiming/gh-ci-bot@c8a6225c069aaaa0e3095110f4c73f5ffa630042 # v1
         if: ${{ github.event_name == 'issue_comment' && !github.event.issue.pull_request }}
         env:
           LOGIN: ${{ github.event.comment.user.login }}
@@ -154,7 +153,7 @@ jobs:
           TYPE: comment
 
       - name: PR Review Commented
-        uses: wzshiming/gh-ci-bot@v1
+        uses: wzshiming/gh-ci-bot@c8a6225c069aaaa0e3095110f4c73f5ffa630042 # v1
         if: ${{ github.event_name == 'pull_request_review_comment' }}
         env:
           LOGIN: ${{ github.event.comment.user.login }}
@@ -166,7 +165,7 @@ jobs:
           TYPE: comment
 
       - name: PR Commented
-        uses: wzshiming/gh-ci-bot@v1
+        uses: wzshiming/gh-ci-bot@c8a6225c069aaaa0e3095110f4c73f5ffa630042 # v1
         if: ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request }}
         env:
           LOGIN: ${{ github.event.comment.user.login }}

@@ -2,13 +2,9 @@
 
 # docker-proxy
 
-[![Auth](https://img.shields.io/badge/Auth-kubesre-ff69b4)](https://github.com/kubesre)
-[![GitHub contributors](https://img.shields.io/github/contributors/kubesre/docker-registry-mirrors)](https://github.com/kubesre/docker-registry-mirrors/graphs/contributors)
-[![GitHub Issues](https://img.shields.io/github/issues/kubesre/docker-registry-mirrors.svg)](https://github.com/kubesre/docker-registry-mirrors/issues)
-[![GitHub Pull Requests](https://img.shields.io/github/issues-pr/kubesre/docker-registry-mirrors)](https://github.com/kubesre/docker-registry-mirrors/pulls)
-[![GitHub Pull Requests](https://img.shields.io/github/stars/kubesre/docker-registry-mirrors)](https://github.com/kubesre/docker-registry-mirrors/stargazers)
-[![HitCount](https://views.whatilearened.today/views/github/kubesre/docker-registry-mirrors.svg)](https://github.com/kubesre/docker-registry-mirrors)
-[![GitHub license](https://img.shields.io/github/license/kubesre/docker-registry-mirrors)](https://github.com/kubesre/docker-registry-mirrors/blob/main/LICENSE)
+[![GitHub Issues](https://img.shields.io/github/issues/sreyun/docker-registry-mirrors.svg)](https://github.com/sreyun/docker-registry-mirrors/issues)
+[![GitHub stars](https://img.shields.io/github/stars/sreyun/docker-registry-mirrors)](https://github.com/sreyun/docker-registry-mirrors/stargazers)
+[![GitHub license](https://img.shields.io/github/license/sreyun/docker-registry-mirrors)](https://github.com/sreyun/docker-registry-mirrors/blob/main/LICENSE)
 
 <p> 使用 sealos 快速部署自建的Docker镜像加速服务.</p>
 
@@ -30,7 +26,9 @@
     </tr>
 </table>
 
-**3. 填写要给应用名称（随意填写），输入镜像源`gebangfeng/dockerproxy:0.7` cpu和内存拉到最低**
+**3. 填写应用名称（随意填写），镜像名填官方镜像 `ghcr.io/daocloud/crproxy/crproxy:v0.12.6`，CPU 和内存拉到最低；容器端口填 `8080`，运行参数填 `--behind --default-registry=docker.io`**
+
+> ⚠️ 下方截图中的 `gebangfeng/dockerproxy:0.7` 是旧教程使用的第三方镜像，来源与内容无法审计，**请不要再使用**，以上面的官方镜像为准。
   
 
 <table>
@@ -79,12 +77,12 @@
 # docker hub Registry
 ## 源：nginx:alpine
 ## 替换
-docker pull your_render_url/docker.io/nginx:alpine
+docker pull your_sealos_url/docker.io/nginx:alpine
 
 # quay.io
 ## 源：quay.io/argoproj/argocd:v2.11.0
 ## 替换
-docker pull your_render_url/quay.io/argoproj/argocd:v2.11.0
+docker pull your_sealos_url/quay.io/argoproj/argocd:v2.11.0
 ```
 
 **3. 拉取速度测试，效果还是可以的，主要是免费**
@@ -102,5 +100,5 @@ docker pull your_render_url/quay.io/argoproj/argocd:v2.11.0
 
 ## 感谢以下项目的付出
 
-- [crproxy](https://github.com/wzshiming/crproxy/tree/master/examples/default)
+- [crproxy](https://github.com/DaoCloud/crproxy)
 - [Docker-Proxy](https://github.com/dqzboy/Docker-Proxy)
