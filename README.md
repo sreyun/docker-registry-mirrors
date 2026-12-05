@@ -160,13 +160,28 @@ A: 如果镜像加速地址失效：
 
 ### Q4: 可以请求添加新的镜像吗？
 
-A: 可以！请 [创建 Issue](https://github.com/sreyun/docker-registry-mirrors/issues/new) 并标注 `sync-image`。
+A: 可以！使用 [Sync Image 模板创建 Issue](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml)，标题填镜像名（可用逗号或空格分隔多个，一次最多 20 个）。同步完成后会自动回复国内地址与拉取命令，例如：
+
+```sh
+docker pull swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:latest
+docker tag  swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:latest vllm/vllm-openai:latest
+```
+
+为防止滥用，Issue 同步目前只对仓库成员开放（仓库变量 `ALLOW_PUBLIC_SYNC=true` 可开放给所有人）；其他用户可以在 Issue 中留言，请维护者代为同步。
+
+维护者也可以不建 Issue，直接手动运行（适合批量或超大镜像）：
+
+```sh
+gh workflow run target-image-sync.yml -R sreyun/docker-registry-mirrors \
+  -f images='docker.io/vllm/vllm-openai:latest ghcr.io/owner/app:v1'
+# 超大镜像只需 x86 时加 -f multi_arch=false
+```
 
 ### Q5: 服务有限制吗？
 
 A: 为了保证服务质量：
 - 当前 IP 限流 **20 请求/分钟**
-- 仅同步 **AMD64** 架构镜像
+- Issue 同步默认包含镜像的**全部架构**（amd64 / arm64 等）；目标仓库已有相同摘要的镜像时直接跳过复制
 - 如需无限制，请[自建](dockerproxy/README.md)
 
 ---

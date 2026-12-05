@@ -5,20 +5,24 @@ on:
   # schedule:
   #   - cron: '0 0 * * 0'  # 每周日执行一次 (UTC时间)
 
+permissions:
+  contents: read
+
 jobs:
   sync-images:
     runs-on: ubuntu-latest
+    timeout-minutes: 300
     steps:
 
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Login to Docker Hub
-      uses: docker/login-action@v1
-      with:
-        registry: ${{ secrets.REGISTRY }}
-        username: ${{ secrets.DOCKER_USERNAME }}
-        password: ${{ secrets.DOCKER_PASSWORD }}
+    # 推送目标在 cn-east-2（与 REGISTRY secret 的 cn-east-3 不同）：按目标仓库登录，凭据由 AK/SK 计算
+    - name: Login to SWR (cn-east-2)
+      env:
+        AK: ${{ secrets.HW_ACCESS_KEY }}
+        SK: ${{ secrets.HW_SECRET_KEY }}
+      run: bash .github/scripts/swr-login.sh swr.cn-east-2.myhuaweicloud.com
 
     - name: Install Skopeo
       run: |
@@ -27,10 +31,11 @@ jobs:
         sudo curl -O https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/huaweicloud-cli-linux-amd64.tar.gz
         sudo tar xf huaweicloud-cli-linux-amd64.tar.gz -C /usr/bin hcloud
         sudo rm -rf huaweicloud-cli-linux-amd64.tar.gz
-        sudo /usr/bin/hcloud configure set --cli-profile=default --cli-lang=en --cli-mode=AKSK --cli-region=cn-east-2 --cli-access-key=${{ secrets.HW_ACCESS_KEY }} --cli-secret-key=${{ secrets.HW_SECRET_KEY }} --cli-agree-privacy-statement=true
 
     - name: Sync Images
       env:
+        AK: ${{ secrets.HW_ACCESS_KEY }}
+        SK: ${{ secrets.HW_SECRET_KEY }}
         IMAGE_LIST: |
           ## ks-core
           docker.io/kubesphere/ks-apiserver:v4.1.3
@@ -190,23 +195,26 @@ jobs:
           docker.io/kubesphere/whizard-telemetry-apiserver:v1.2.2
 
       run: |
-        echo "$IMAGE_LIST" | while read -r image; do
-          [ -z "$image" ] && continue       # 跳过空行
-          [[ "$image" =~ "#" ]] && continue  # 跳过注释行
+        # 密钥只经环境变量传入，不写进脚本文本
+        sudo /usr/bin/hcloud configure set --cli-profile=default --cli-lang=en --cli-mode=AKSK --cli-region=cn-east-2 \
+          --cli-access-key="$AK" --cli-secret-key="$SK" --cli-agree-privacy-statement=true >/dev/null
+        failed=0
+        while read -r image; do
+          [ -z "$image" ] && continue          # 跳过空行
+          case "$image" in \#*) continue ;; esac  # 跳过注释行
 
-          # 提取镜像名称和标签
           dest_image="swr.cn-east-2.myhuaweicloud.com/ks/${image#*/}"
-
-          echo "Syncing $image → $dest_image"
-          skopeo copy docker://$image docker://$dest_image
-
-          if [ $? -eq 0 ]; then
+          echo "::group::$image → $dest_image"
+          # --multi-arch all：多架构镜像完整同步；--retry-times：网络抖动自动重试
+          if skopeo copy --retry-times 3 --multi-arch all "docker://$image" "docker://$dest_image"; then
             echo "✅  Sync succeeded: $image"
-
-            repository=$(echo ${image#*/} | sed 's/\(.*\):.*/\1/')
+            repository=$(echo "${image#*/}" | sed 's/\(.*\):.*/\1/')
             sudo /usr/bin/hcloud SWR UpdateRepo --namespace="ks" --repository="${repository//\//%24}" --is_public=true
           else
             echo "❌  Sync failed: $image"
-            exit 1  # 失败时停止执行
+            failed=$((failed + 1))         # 继续同步其余镜像，最后统一报错
           fi
-        done
+          echo "::endgroup::"
+        done <<< "$IMAGE_LIST"
+        sudo rm -rf /root/.hcloud
+        [ "$failed" -eq 0 ] || { echo "$failed 个镜像同步失败"; exit 1; }

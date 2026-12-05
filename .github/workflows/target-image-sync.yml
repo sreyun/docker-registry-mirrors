@@ -1,114 +1,85 @@
 name: Target Sync Image
+
+# 两种触发方式：
+#   1. 新建 issue（使用「Sync Image」模板，标题填镜像名，可用逗号或空格分隔多个）
+#   2. Actions 页面手动运行 / gh workflow run target-image-sync.yml -f images='docker.io/vllm/vllm-openai:latest'
+# 镜像同步到 ${REGISTRY}/${NAMESPACE}/<原镜像名>，默认包含全部架构，并设为公开。
 on:
   issues:
-    types:
-      - opened
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      images:
+        description: 要同步的镜像，可多个（空格 / 逗号 / 换行分隔），如 docker.io/vllm/vllm-openai:latest
+        required: true
+        type: string
+      multi_arch:
+        description: 同步全部架构（关闭则只同步 linux/amd64，适合超大镜像）
+        required: false
+        type: boolean
+        default: true
 
-# https://docs.github.com/en/actions/security-guides/automatic-token-authentication#permissions-for-the-github_token
 permissions:
+  contents: read
   issues: write
+
+# 同一个 issue 只跑一个任务；不同 issue 互不排队
+concurrency:
+  group: image-sync-${{ github.event.issue.number || github.run_id }}
 
 jobs:
   sync:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.issue.labels.*.name, 'sync image')
     runs-on: ubuntu-latest
-    if: contains(github.event.issue.labels.*.name, 'sync image')
+    timeout-minutes: 150
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # REGISTRY: ${{ secrets.REGISTRY }}
-      # NAME_SPACE: ${{ secrets.NAME_SPACE }}
-      # USER: ${{ secrets.USER }}
-      # PASSWORD: ${{ secrets.PASSWORD }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@v4
-    - name: Check Issue
-      id: get-image
-      env:
-        IMAGE: "${{ github.event.issue.title }}"
-      run: |
-        ORIGIN_IMAGE=$(echo "${IMAGE}" | sed 's/ //g')
-        if [[ "${ORIGIN_IMAGE}" == *"//"* ]] || [[ "${ORIGIN_IMAGE}" == *" "* ]]; then
-          gh issue comment ${{ github.event.issue.number }} -b "镜像 '${ORIGIN_IMAGE}' 不是一个镜像"
-          exit 1
-        fi
-        if [[ "${ORIGIN_IMAGE%%/*}" != *"."* ]] || [[ "${ORIGIN_IMAGE}" != *"/"* ]]; then
-          if [[ "${ORIGIN_IMAGE}" != *":"* ]]; then
-            gh issue comment ${{ github.event.issue.number }} -b "由于你没有指定tag或者域名将使用默认的仓库\`docker.io\`和默认的tag\`latest\`,如: \`docker.io/${ORIGIN_IMAGE}:latest\`"
-            ORIGIN_IMAGE="docker.io/${ORIGIN_IMAGE}:latest"
-            gh issue edit ${{ github.event.issue.number }} --title "${ORIGIN_IMAGE}"
-          else
-            gh issue comment ${{ github.event.issue.number }} -b "由于你没有指定仓库名将使用默认的仓库\`docker.io\`,如: \`docker.io/${ORIGIN_IMAGE}\`"
-            ORIGIN_IMAGE="docker.io/${ORIGIN_IMAGE}"
-            gh issue edit ${{ github.event.issue.number }} --title "${ORIGIN_IMAGE}"
-          fi
-          # exit 1
-        fi
-        if [[ "${ORIGIN_IMAGE}" != *":"* ]]; then
-          gh issue comment ${{ github.event.issue.number }} -b "由于你没有指定仓库名将使用默认的tag\`latest\`, 如: \`${ORIGIN_IMAGE}:latest\`"
-          ORIGIN_IMAGE="${ORIGIN_IMAGE}:latest"
-          gh issue edit ${{ github.event.issue.number }} --title "${ORIGIN_IMAGE}"
-          # exit 1
-        fi
-        echo "image=${ORIGIN_IMAGE}" >> $GITHUB_OUTPUT
-    - name: Check Image
-      run: |
-        ORIGIN_IMAGE="${{ steps.get-image.outputs.image }}"
-        gh issue comment ${{ github.event.issue.number }} -b "镜像 ${ORIGIN_IMAGE} 同步中...<br>[详情请查看](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
-  
-    - name: Login to SWR
-      # 华为云 SWR 长期登录凭据由 AK/SK 计算：用户名 <区域>@<AK>，密码 = HMAC-SHA256(SK, AK) 的十六进制。
-      # 运行时现算，只需维护 HW_ACCESS_KEY / HW_SECRET_KEY 一套 secret，轮换 AK 后不会再与登录凭据脱节。
-      env:
-        REGISTRY: ${{ secrets.REGISTRY }}
-        AK: ${{ secrets.HW_ACCESS_KEY }}
-        SK: ${{ secrets.HW_SECRET_KEY }}
-      run: |
-        REGION=$(echo "${REGISTRY}" | sed -nE 's#^swr\.([a-z0-9-]+)\..*#\1#p')
-        REGION=${REGION:-cn-east-3}
-        LOGIN_PASS=$(printf '%s' "${AK}" | openssl dgst -binary -sha256 -hmac "${SK}" | od -An -vtx1 | tr -d ' \n')
-        echo "::add-mask::${LOGIN_PASS}"
-        printf '%s' "${LOGIN_PASS}" | docker login "${REGISTRY}" -u "${REGION}@${AK}" --password-stdin
-    - name: Install Skopeo
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y skopeo
-        sudo curl -O https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/huaweicloud-cli-linux-amd64.tar.gz
-        sudo tar xf huaweicloud-cli-linux-amd64.tar.gz -C /usr/bin hcloud
-        sudo rm -rf huaweicloud-cli-linux-amd64.tar.gz
-    - name: Sync Docker Image
-      run: |
-        set -x
-        ORIGIN_IMAGE="${{ steps.get-image.outputs.image }}"
-        BASE_IMAGE=$(echo ${ORIGIN_IMAGE} | sed 's/\(.*\):.*/\1/')
-        TARGET_IMAGE="${{ secrets.REGISTRY }}/${{ secrets.NAMESPACE }}/${ORIGIN_IMAGE}"
-        skopeo copy docker://${ORIGIN_IMAGE} docker://${TARGET_IMAGE}
-        # docker pull ${ORIGIN_IMAGE}
-        # docker tag ${ORIGIN_IMAGE} ${TARGET_IMAGE}
-        # docker push ${TARGET_IMAGE}
-        # docker pull ${TARGET_IMAGE}
-        echo "创建配置"
-        sudo /usr/bin/hcloud configure set --cli-profile=default --cli-lang=en --cli-mode=AKSK --cli-region=cn-east-3 --cli-access-key=${{ secrets.HW_ACCESS_KEY }} --cli-secret-key=${{ secrets.HW_SECRET_KEY }} --cli-agree-privacy-statement=true
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-        echo "设置 ${BASE_IMAGE} 为公共镜像"
-        RESPONSE=$(sudo /usr/bin/hcloud SWR UpdateRepo --namespace="${{ secrets.NAMESPACE }}" --repository="${BASE_IMAGE//\//%24}" --is_public=true)
+      # 安全：issue 标题由任何人填写，只经环境变量传给脚本、严格校验；这一步不接触任何华为云密钥
+      - name: 校验镜像名与权限
+        id: prep
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          AUTHOR_ASSOC: ${{ github.event.issue.author_association }}
+          INPUT_IMAGES: ${{ inputs.images }}
+          ALLOW_PUBLIC_SYNC: ${{ vars.ALLOW_PUBLIC_SYNC }}
+        run: bash .github/scripts/sync-image.sh prepare
 
-        # Check if the response matches the expected value
-        if [[ "$RESPONSE" == "{}" ]]; then
-          echo "API call was successful and returned the expected value."
-          gh issue comment ${{ github.event.issue.number }} -b "$(echo -e "\n镜像 \`${ORIGIN_IMAGE}\` 同步完成<br>请使用 \`${TARGET_IMAGE}\` 替代源镜像<br> <h1>快捷命令</h1>[去使用快捷复制和查看镜像详细信息](https://dockerimage.gbfeng.com/image/${ORIGIN_IMAGE})\n\`\`\`sh\n# Docker 拉取命令\ndocker pull ${TARGET_IMAGE}\ndocker tag ${TARGET_IMAGE} ${ORIGIN_IMAGE}\n\n# Containerd 拉取命令\nctr images pull ${TARGET_IMAGE}\nctr images tag ${TARGET_IMAGE} ${ORIGIN_IMAGE}\n\n# Shell 快速替换命令\nsed -i "s#${ORIGIN_IMAGE}#${TARGET_IMAGE}#g" 你的文件名\n\`\`\`\n")"
-          gh issue edit ${{ github.event.issue.number }} --add-label "sync image succeeded" -b "IMAGE SYNC"
-          gh issue close ${{ github.event.issue.number }} --reason "completed"
-        else
-          echo "API call did not return the expected value."
-          echo "Response: $RESPONSE"
-          exit 1
-        fi
+      - name: 安装 skopeo 与华为云 CLI
+        if: steps.prep.outputs.allowed == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq skopeo
+          curl -fsSL --retry 3 -o /tmp/hcloud.tar.gz https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/huaweicloud-cli-linux-amd64.tar.gz
+          sudo tar xf /tmp/hcloud.tar.gz -C /usr/local/bin hcloud
+          rm -f /tmp/hcloud.tar.gz
+          skopeo --version
 
-        sudo rm -rf ~/.hcloud
-    - name: Fail Sync
-      if: failure()
-      run: |
-        ORIGIN_IMAGE="${{ steps.get-image.outputs.image }}"
-        gh issue comment ${{ github.event.issue.number }} -b "镜像 ${ORIGIN_IMAGE} 同步失败[详情请查看](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})<br>请检查 image 是否存在, [查看成功例子](https://github.com/kubesre/docker-registry-mirrors/issues/13)<br>如果需要同步, 请重新提交正确的issue"
-        gh issue edit ${{ github.event.issue.number }} --add-label "sync image failure" -b "IMAGE SYNC"
-        gh issue close ${{ github.event.issue.number }} --reason "not planned"
+      - name: 登录 SWR
+        if: steps.prep.outputs.allowed == 'true'
+        env:
+          AK: ${{ secrets.HW_ACCESS_KEY }}
+          SK: ${{ secrets.HW_SECRET_KEY }}
+          REGISTRY: ${{ secrets.REGISTRY }}
+        run: bash .github/scripts/swr-login.sh "$REGISTRY"
+
+      - name: 同步镜像
+        if: steps.prep.outputs.allowed == 'true'
+        env:
+          IMAGES: ${{ steps.prep.outputs.images }}
+          MULTI_ARCH: ${{ (github.event_name == 'workflow_dispatch' && !inputs.multi_arch) && 'system' || 'all' }}
+          REGISTRY: ${{ secrets.REGISTRY }}
+          NAMESPACE: ${{ secrets.NAMESPACE }}
+          HW_AK: ${{ secrets.HW_ACCESS_KEY }}
+          HW_SK: ${{ secrets.HW_SECRET_KEY }}
+        run: bash .github/scripts/sync-image.sh sync
+
+      - name: 失败处理
+        if: failure() && github.event_name == 'issues'
+        run: bash .github/scripts/sync-image.sh failed
