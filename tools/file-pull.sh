@@ -41,7 +41,7 @@ digest=$(printf '%s' "$manifest" | tr -d '\n ' | grep -oE '"mediaType":"applicat
 [ -n "$digest" ] || die "无法解析文件清单"
 
 echo "下载 $file → $out"
-curl -fL --retry 3 -C - -H "Authorization: Bearer $token" -o "$out.partial" "https://$registry/v2/$full/blobs/sha256:$digest"
+curl -fL -# --retry 3 -C - -H "Authorization: Bearer $token" -o "$out.partial" "https://$registry/v2/$full/blobs/sha256:$digest"
 [ "$(sha "$out.partial")" = "$digest" ] || { rm -f "$out.partial"; die "sha256 校验失败"; }
 mv "$out.partial" "$out"
 echo "完成：$out（sha256 $digest）"

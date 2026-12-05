@@ -52,7 +52,7 @@ for d in $digests; do
   f="$dir/blobs/sha256-$d"
   if [ -f "$f" ] && [ "$(sha "$f")" = "$d" ]; then echo "  已存在 ${d:0:12}"; continue; fi
   echo "  下载 ${d:0:12}"
-  curl -fL --retry 3 -C - "${auth[@]}" -o "$f.partial" "https://$registry/v2/$repo/blobs/sha256:$d"
+  curl -fL -# --retry 3 -C - "${auth[@]}" -o "$f.partial" "https://$registry/v2/$repo/blobs/sha256:$d"
   [ "$(sha "$f.partial")" = "$d" ] || { rm -f "$f.partial"; die "校验失败：${d:0:12}"; }
   mv "$f.partial" "$f"
 done
