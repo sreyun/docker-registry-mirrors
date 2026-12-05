@@ -1,14 +1,20 @@
-# 已同步镜像清单
+# 已同步清单
 
-> 由工作流自动生成，请勿手动编辑 · 共 **26** 个镜像、**38** 个标签 · 更新于 2026-12-05 06:55 UTC
->
-> 拉取方式：`docker pull swr.cn-east-3.myhuaweicloud.com/sreyun/<下表中的镜像>:<标签>`。没有找到需要的镜像？[提交同步请求](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml)。
+> 由工作流自动生成，请勿手动编辑 · 镜像 **26** 个 · Ollama 模型 **1** 个 · 文件仓库 **1** 个 · 更新于 2026-12-05 07:25 UTC
 
-按 `Ctrl + F` 搜索镜像名。
+按 `Ctrl + F` 搜索。没有找到？[同步镜像 / 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml) · [同步文件](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml)
 
-## docker.io（20）
+- [容器镜像](#容器镜像)
+- [Ollama 模型](#ollama-模型)
+- [文件（GitHub Release）](#文件github-release)
 
-| 镜像 | 标签 | 大小 | 拉取次数 | 更新 |
+## 容器镜像
+
+拉取：`docker pull swr.cn-east-3.myhuaweicloud.com/sreyun/<名称>:<标签>`
+
+### docker.io（20）
+
+| 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
 | `docker.io/alpine` | `3.20` | 3 MB | 6 | 2026-07-10 |
 | `docker.io/docker` | `27-dind` `27-cli` | 199 MB | 4 | 2026-07-22 |
@@ -21,7 +27,7 @@
 | `docker.io/infiniflow/ragflow` | `v0.26.1` | 3.3 GB | 0 | 2026-06-29 |
 | `docker.io/jc21/nginx-proxy-manager` | `latest` | 363 MB | 1 | 2025-11-11 |
 | `docker.io/justsong/one-api` | `latest` | 25 MB | 0 | 2026-07-31 |
-| `docker.io/library/busybox` | `1.37` `1.36` | 33 MB | 1 | 2026-12-05 |
+| `docker.io/library/busybox` | `1.37` `1.36` | 33 MB | 2 | 2026-12-05 |
 | `docker.io/mysql` | `5.7.44` `5.7.43` `5.7.42` `5.7.41` | 580 MB | 2 | 2025-08-22 |
 | `docker.io/nginx` | `stable-alpine3.21-perl` `latest` | 89 MB | 1 | 2026-02-25 |
 | `docker.io/node` | `22-alpine` `20-alpine` | 101 MB | 164 | 2026-07-16 |
@@ -31,9 +37,9 @@
 | `docker.io/victoriametrics/victoria-metrics` | `latest` | 17 MB | 4 | 2026-07-10 |
 | `docker.io/vllm/vllm-openai` | `v0.28.0-cu129` `v0.11.2` `qwen4-x86_64-cu132` `qwen38` `latest` | 46.9 GB | 2 | 2026-12-05 |
 
-## ghcr.io（5）
+### ghcr.io（5）
 
-| 镜像 | 标签 | 大小 | 拉取次数 | 更新 |
+| 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
 | `ghcr.io/1186258278/openclaw-zh` | `latest` | 1.2 GB | 3 | 2026-02-25 |
 | `ghcr.io/kafbat/kafka-ui` | `latest` | 213 MB | 1 | 2026-05-26 |
@@ -41,8 +47,24 @@
 | `ghcr.io/open-webui/open-webui` | `latest` | 1.4 GB | 0 | 2025-12-10 |
 | `ghcr.io/tapdata/tapdata` | `latest` | 2.1 GB | 4 | 2026-07-03 |
 
-## gcr.io（1）
+### gcr.io（1）
 
-| 镜像 | 标签 | 大小 | 拉取次数 | 更新 |
+| 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
 | `gcr.io/distroless/static-debian12` | `nonroot` | 702 KB | 1 | 2026-11-12 |
+
+## Ollama 模型
+
+下载：`curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/ollama-pull.sh | bash -s -- <模型>:<标签>`，然后 `ollama run <模型>:<标签>`
+
+| 名称 | 标签 | 大小 | 拉取次数 | 更新 |
+|---|---|---|---|---|
+| `smollm` | `135m` | 87 MB | 1 | 2026-12-05 |
+
+## 文件（GitHub Release）
+
+下载：`curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/file-pull.sh | bash -s -- <GitHub 下载地址>`。标签格式为 `<Release 标签>__<文件名>`。
+
+| 仓库 | 已同步文件 | 大小 | 下载次数 | 更新 |
+|---|---|---|---|---|
+| `github.com/jqlang/jq` | `jq-1.8.2__jq-linux-amd64` | 2 MB | 0 | 2026-12-05 |

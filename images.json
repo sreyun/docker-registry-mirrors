@@ -3,6 +3,19 @@
  "namespace": "sreyun",
  "images": [
   {
+   "kind": "file",
+   "source": "github.com/jqlang/jq",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/jqlang/jq",
+   "tags": [
+    "jq-1.8.2__jq-linux-amd64"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 2267914,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "image",
    "source": "docker.io/alpine",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/alpine",
    "tags": [
@@ -14,6 +27,7 @@
    "updated": "2026-07-10"
   },
   {
+   "kind": "image",
    "source": "docker.io/docker",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/docker",
    "tags": [
@@ -26,6 +40,7 @@
    "updated": "2026-07-22"
   },
   {
+   "kind": "image",
    "source": "docker.io/gitlab/gitlab-ce",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/gitlab/gitlab-ce",
    "tags": [
@@ -37,6 +52,7 @@
    "updated": "2026-06-18"
   },
   {
+   "kind": "image",
    "source": "docker.io/golang",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/golang",
    "tags": [
@@ -49,6 +65,7 @@
    "updated": "2026-11-12"
   },
   {
+   "kind": "image",
    "source": "docker.io/grafana/grafana",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/grafana/grafana",
    "tags": [
@@ -60,6 +77,7 @@
    "updated": "2025-11-21"
   },
   {
+   "kind": "image",
    "source": "docker.io/haxqer/jira",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/haxqer/jira",
    "tags": [
@@ -71,6 +89,7 @@
    "updated": "2025-09-02"
   },
   {
+   "kind": "image",
    "source": "docker.io/henrygd/beszel",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/henrygd/beszel",
    "tags": [
@@ -82,6 +101,7 @@
    "updated": "2025-10-28"
   },
   {
+   "kind": "image",
    "source": "docker.io/hiromuhota/webspoon",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/hiromuhota/webspoon",
    "tags": [
@@ -93,6 +113,7 @@
    "updated": "2025-10-24"
   },
   {
+   "kind": "image",
    "source": "docker.io/infiniflow/ragflow",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/infiniflow/ragflow",
    "tags": [
@@ -104,6 +125,7 @@
    "updated": "2026-06-29"
   },
   {
+   "kind": "image",
    "source": "docker.io/jc21/nginx-proxy-manager",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/jc21/nginx-proxy-manager",
    "tags": [
@@ -115,6 +137,7 @@
    "updated": "2025-11-11"
   },
   {
+   "kind": "image",
    "source": "docker.io/justsong/one-api",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/justsong/one-api",
    "tags": [
@@ -126,6 +149,7 @@
    "updated": "2026-07-31"
   },
   {
+   "kind": "image",
    "source": "docker.io/library/busybox",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/busybox",
    "tags": [
@@ -133,11 +157,12 @@
     "1.36"
    ],
    "public": true,
-   "downloads": 1,
+   "downloads": 2,
    "size": 34577045,
    "updated": "2026-12-05"
   },
   {
+   "kind": "image",
    "source": "docker.io/mysql",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/mysql",
    "tags": [
@@ -152,6 +177,7 @@
    "updated": "2025-08-22"
   },
   {
+   "kind": "image",
    "source": "docker.io/nginx",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/nginx",
    "tags": [
@@ -164,6 +190,7 @@
    "updated": "2026-02-25"
   },
   {
+   "kind": "image",
    "source": "docker.io/node",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/node",
    "tags": [
@@ -176,6 +203,7 @@
    "updated": "2026-07-16"
   },
   {
+   "kind": "image",
    "source": "docker.io/p3terx/aria2-pro",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/p3terx/aria2-pro",
    "tags": [
@@ -187,6 +215,7 @@
    "updated": "2026-09-21"
   },
   {
+   "kind": "image",
    "source": "docker.io/postgres",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/postgres",
    "tags": [
@@ -198,6 +227,7 @@
    "updated": "2026-07-10"
   },
   {
+   "kind": "image",
    "source": "docker.io/uozi/nginx-ui",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/uozi/nginx-ui",
    "tags": [
@@ -209,6 +239,7 @@
    "updated": "2025-11-11"
   },
   {
+   "kind": "image",
    "source": "docker.io/victoriametrics/victoria-metrics",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/victoriametrics/victoria-metrics",
    "tags": [
@@ -220,6 +251,7 @@
    "updated": "2026-07-10"
   },
   {
+   "kind": "image",
    "source": "docker.io/vllm/vllm-openai",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai",
    "tags": [
@@ -235,6 +267,7 @@
    "updated": "2026-12-05"
   },
   {
+   "kind": "image",
    "source": "gcr.io/distroless/static-debian12",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/gcr.io/distroless/static-debian12",
    "tags": [
@@ -246,6 +279,7 @@
    "updated": "2026-11-12"
   },
   {
+   "kind": "image",
    "source": "ghcr.io/1186258278/openclaw-zh",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/ghcr.io/1186258278/openclaw-zh",
    "tags": [
@@ -257,6 +291,7 @@
    "updated": "2026-02-25"
   },
   {
+   "kind": "image",
    "source": "ghcr.io/kafbat/kafka-ui",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/ghcr.io/kafbat/kafka-ui",
    "tags": [
@@ -268,6 +303,7 @@
    "updated": "2026-05-26"
   },
   {
+   "kind": "image",
    "source": "ghcr.io/nezhahq/nezha",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/ghcr.io/nezhahq/nezha",
    "tags": [
@@ -279,6 +315,7 @@
    "updated": "2025-10-28"
   },
   {
+   "kind": "image",
    "source": "ghcr.io/open-webui/open-webui",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/ghcr.io/open-webui/open-webui",
    "tags": [
@@ -290,6 +327,7 @@
    "updated": "2025-12-10"
   },
   {
+   "kind": "image",
    "source": "ghcr.io/tapdata/tapdata",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/ghcr.io/tapdata/tapdata",
    "tags": [
@@ -299,6 +337,18 @@
    "downloads": 4,
    "size": 2258499126,
    "updated": "2026-07-03"
+  },
+  {
+   "kind": "model",
+   "source": "registry.ollama.ai/library/smollm",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/registry.ollama.ai/library/smollm",
+   "tags": [
+    "135m"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 91739413,
+   "updated": "2026-12-05"
   }
  ]
 }
