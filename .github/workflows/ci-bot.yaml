@@ -142,7 +142,8 @@ jobs:
 
       - name: Issue Commented
         uses: wzshiming/gh-ci-bot@c8a6225c069aaaa0e3095110f4c73f5ffa630042 # v1
-        if: ${{ github.event_name == 'issue_comment' && !github.event.issue.pull_request }}
+        # /retry、/sync 由同步工作流处理，ci-bot 不认识这两个命令，跳过以免回复 "Command not found"
+        if: ${{ github.event_name == 'issue_comment' && !github.event.issue.pull_request && !startsWith(github.event.comment.body, '/retry') && !startsWith(github.event.comment.body, '/sync') }}
         env:
           LOGIN: ${{ github.event.comment.user.login }}
           AUTHOR: ${{ github.event.issue.user.login }}
