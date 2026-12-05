@@ -14,6 +14,7 @@ body:
         - `registry.k8s.io/kubectl:v1.30.0`、`ghcr.io/owner/app:v1`、`quay.io/prometheus/prometheus:v2.51.2`
 
         省略域名时默认 `docker.io`，省略标签时默认 `latest`。一次最多 20 个镜像，默认同步全部架构，完成后自动设为公开并回复拉取命令。
+        同步失败时修改标题后评论 `/retry` 即可重试；已同步的镜像见 [IMAGES.md](https://github.com/sreyun/docker-registry-mirrors/blob/main/IMAGES.md)。
 
         > 为防止滥用，同步目前只对仓库成员开放；其他用户提交的 issue 会自动关闭，可在 issue 中留言请维护者代为同步。
 

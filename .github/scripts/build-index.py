@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""从华为云 SWR 读取命名空间下的全部镜像，生成 IMAGES.md（人看）与 images.json（工具用）。
+
+用法：build-index.py <仓库地址> <命名空间>
+需要已配置好 hcloud（AK/SK 与区域）。
+"""
+import json
+import subprocess
+import sys
+from collections import defaultdict
+from datetime import datetime, timezone
+
+PAGE = 100
+
+
+def hcloud_list(namespace, offset):
+    out = subprocess.run(
+        ["hcloud", "SWR", "ListReposDetails", f"--namespace={namespace}",
+         f"--limit={PAGE}", f"--offset={offset}"],
+        check=True, capture_output=True, text=True, timeout=120,
+    ).stdout
+    data = json.loads(out)
+    if isinstance(data, dict):  # 不同版本 CLI 可能包一层
+        for key in ("body", "repos", "data"):
+            if isinstance(data.get(key), list):
+                return data[key]
+        raise SystemExit(f"无法识别的 ListReposDetails 返回：{out[:300]}")
+    return data
+
+
+def human(n):
+    n = int(n or 0)
+    if n >= 1 << 30:
+        return f"{n / (1 << 30):.1f} GB"
+    if n >= 1 << 20:
+        return f"{n / (1 << 20):.0f} MB"
+    return f"{max(n, 0) / 1024:.0f} KB"
+
+
+def main():
+    registry, namespace = sys.argv[1], sys.argv[2]
+    repos, offset = [], 0
+    while True:
+        page = hcloud_list(namespace, offset)
+        repos.extend(page)
+        if len(page) < PAGE:
+            break
+        offset += PAGE
+
+    items = []
+    for r in repos:
+        name = str(r.get("name", "")).replace("$", "/")
+        if not name:
+            continue
+        tags = sorted(r.get("tags") or [], reverse=True)
+        items.append({
+            "source": name,
+            "target": f"{registry}/{namespace}/{name}",
+            "tags": tags,
+            "public": bool(r.get("is_public")),
+            "downloads": int(r.get("num_download") or 0),
+            "size": int(r.get("size") or 0),
+            "updated": str(r.get("updated") or r.get("updated_at") or "")[:10],
+        })
+    items.sort(key=lambda x: x["source"])
+
+    with open("images.json", "w", encoding="utf-8") as f:
+        json.dump({"registry": registry, "namespace": namespace, "images": items}, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+
+    groups = defaultdict(list)
+    for it in items:
+        groups[it["source"].split("/", 1)[0]].append(it)
+    ntags = sum(len(it["tags"]) for it in items)
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+    lines = [
+        "# 已同步镜像清单",
+        "",
+        f"> 由工作流自动生成，请勿手动编辑 · 共 **{len(items)}** 个镜像、**{ntags}** 个标签 · 更新于 {now}",
+        ">",
+        f"> 拉取方式：`docker pull {registry}/{namespace}/<下表中的镜像>:<标签>`。"
+        "没有找到需要的镜像？[提交同步请求](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml)。",
+        "",
+        "按 `Ctrl + F` 搜索镜像名。",
+        "",
+    ]
+    for reg in sorted(groups, key=lambda g: (-len(groups[g]), g)):
+        lines += [f"## {reg}（{len(groups[reg])}）", "", "| 镜像 | 标签 | 大小 | 拉取次数 | 更新 |", "|---|---|---|---|---|"]
+        for it in groups[reg]:
+            shown = it["tags"][:8]
+            tags = " ".join(f"`{t}`" for t in shown) + (f" 等 {len(it['tags'])} 个" if len(it["tags"]) > 8 else "")
+            lock = "" if it["public"] else " 🔒"
+            lines.append(f"| `{it['source']}`{lock} | {tags} | {human(it['size'])} | {it['downloads']} | {it['updated']} |")
+        lines.append("")
+    lines += ["🔒 表示该仓库未设为公开，拉取前需要 `docker login`。", ""]
+    with open("IMAGES.md", "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    print(f"{len(items)} images, {ntags} tags")
+
+
+if __name__ == "__main__":
+    main()

@@ -61,20 +61,29 @@ normalize() {
 }
 
 prepare() {
-  local raw token norm list="" bad="" n=0
-  if [ "${GITHUB_EVENT_NAME:-}" = issues ]; then
+  local raw token norm list="" bad="" n=0 event=${GITHUB_EVENT_NAME:-}
+  if [ "$event" = issues ] || [ "$event" = issue_comment ]; then
     case "${AUTHOR_ASSOC:-NONE}" in
       OWNER | MEMBER | COLLABORATOR) ;;
       *)
-        if [ "${ALLOW_PUBLIC_SYNC:-false}" != true ]; then
-          say "感谢提交！为防止滥用，镜像同步目前只对仓库成员开放。需要同步的镜像可以在本 issue 下留言说明用途，维护者会代为同步。"
-          close_issue failure
+        # 公开模式下，评论重试也只允许 issue 作者本人
+        if [ "${ALLOW_PUBLIC_SYNC:-false}" != true ] || [ "${IS_ISSUE_AUTHOR:-false}" != true ]; then
+          if [ "$event" = issue_comment ]; then
+            say "只有维护者（或公开模式下的 issue 作者）可以触发同步。"
+          else
+            say "感谢提交！为防止滥用，镜像同步目前只对仓库成员开放。需要同步的镜像可以在本 issue 下留言说明用途，维护者会评论 \`/sync\` 代为同步。"
+            close_issue failure
+          fi
           out "allowed=false"
           return 0
         fi
         ;;
     esac
     raw=${ISSUE_TITLE:-}
+    if [ "$event" = issue_comment ] && [ -n "$ISSUE" ]; then # 重试：重新打开并清掉上次的结果标签
+      gh issue reopen "$ISSUE" -R "$REPO" >/dev/null 2>&1 || true
+      gh issue edit "$ISSUE" -R "$REPO" --remove-label "sync image failure" --remove-label "sync image succeeded" >/dev/null 2>&1 || true
+    fi
   else
     raw=${INPUT_IMAGES:-}
   fi
@@ -202,7 +211,9 @@ EOF
     echo "::endgroup::"
   done <<< "${IMAGES:-}"
 
-  say "$(printf '%s\n[运行详情](%s)' "$report" "$RUN_URL")"
+  local hint=""
+  if [ "$fail" -gt 0 ] && [ -n "$ISSUE" ]; then hint=$'\n\n'"> 修正 issue 标题后评论 \`/retry\` 即可重试。"; fi
+  say "$(printf '%s\n[运行详情](%s)%s' "$report" "$RUN_URL" "$hint")"
   if [ "$fail" -eq 0 ] && [ "$ok" -gt 0 ]; then
     close_issue succeeded
   else
@@ -216,7 +227,7 @@ failed() { # 意外失败（例如登录失败）：issue 仍未关闭时回复�
   local state
   state=$(gh issue view "$ISSUE" -R "$REPO" --json state --jq .state 2>/dev/null || echo OPEN)
   [ "$state" = OPEN ] || return 0
-  say "同步失败（[运行详情](${RUN_URL})）。请确认镜像名正确且镜像公开可拉取，修改后重新提交 issue。"
+  say "同步失败（[运行详情](${RUN_URL})）。请确认镜像名正确且镜像公开可拉取；可以修改 issue 标题后评论 \`/retry\` 重试。"
   close_issue failure
 }
 

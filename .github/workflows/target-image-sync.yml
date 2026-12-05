@@ -1,12 +1,15 @@
 name: Target Sync Image
 
-# 两种触发方式：
+# 三种触发方式：
 #   1. 新建 issue（使用「Sync Image」模板，标题填镜像名，可用逗号或空格分隔多个）
-#   2. Actions 页面手动运行 / gh workflow run target-image-sync.yml -f images='docker.io/vllm/vllm-openai:latest'
+#   2. 在 sync image issue 下评论 /retry 或 /sync：按当前标题重新同步（维护者可借此为他人的 issue 代为同步）
+#   3. Actions 页面手动运行 / gh workflow run target-image-sync.yml -f images='docker.io/vllm/vllm-openai:latest'
 # 镜像同步到 ${REGISTRY}/${NAMESPACE}/<原镜像名>，默认包含全部架构，并设为公开。
 on:
   issues:
     types: [opened]
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       images:
@@ -23,15 +26,20 @@ permissions:
   contents: read
   issues: write
 
-# 同一个 issue 只跑一个任务；不同 issue 互不排队
-concurrency:
-  group: image-sync-${{ github.event.issue.number || github.run_id }}
-
 jobs:
   sync:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.issue.labels.*.name, 'sync image')
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'sync image')) ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+       contains(github.event.issue.labels.*.name, 'sync image') &&
+       (startsWith(github.event.comment.body, '/retry') || startsWith(github.event.comment.body, '/sync')))
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    # 放在 job 级别：与同步无关的评论（job 被跳过）不会占用并发组、挤掉排队中的任务
+    # 同一个 issue 只跑一个任务；不同 issue 互不排队
+    concurrency:
+      group: image-sync-${{ github.event.issue.number || github.run_id }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       ISSUE_NUMBER: ${{ github.event.issue.number }}
@@ -46,22 +54,16 @@ jobs:
         id: prep
         env:
           ISSUE_TITLE: ${{ github.event.issue.title }}
-          AUTHOR_ASSOC: ${{ github.event.issue.author_association }}
+          # 评论触发时按评论者判断权限
+          AUTHOR_ASSOC: ${{ github.event.comment.author_association || github.event.issue.author_association }}
+          IS_ISSUE_AUTHOR: ${{ github.event_name != 'issue_comment' || github.event.comment.user.login == github.event.issue.user.login }}
           INPUT_IMAGES: ${{ inputs.images }}
           ALLOW_PUBLIC_SYNC: ${{ vars.ALLOW_PUBLIC_SYNC }}
         run: bash .github/scripts/sync-image.sh prepare
 
       - name: 安装 skopeo 与华为云 CLI
         if: steps.prep.outputs.allowed == 'true'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq skopeo
-          curl -fsSL --retry 3 -o /tmp/hcloud.tar.gz https://cn-north-4-hdn-koocli.obs.cn-north-4.myhuaweicloud.com/cli/latest/huaweicloud-cli-linux-amd64.tar.gz
-          sudo tar xf /tmp/hcloud.tar.gz -C /usr/local/bin hcloud --no-same-owner
-          sudo chmod 0755 /usr/local/bin/hcloud   # 包内权限只给 root，普通用户无法执行
-          rm -f /tmp/hcloud.tar.gz
-          skopeo --version
-          hcloud version 2>/dev/null | head -1 || true
+        run: bash .github/scripts/install-tools.sh
 
       - name: 登录 SWR
         if: steps.prep.outputs.allowed == 'true'
@@ -83,5 +85,5 @@ jobs:
         run: bash .github/scripts/sync-image.sh sync
 
       - name: 失败处理
-        if: failure() && github.event_name == 'issues'
+        if: failure() && github.event_name != 'workflow_dispatch'
         run: bash .github/scripts/sync-image.sh failed

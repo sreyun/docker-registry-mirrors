@@ -64,7 +64,7 @@ docker pull swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:la
 docker tag  swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:latest vllm/vllm-openai:latest
 ```
 
-> 🔎 **镜像是否已同步？** 在 [已同步的 Issue 列表](https://github.com/sreyun/docker-registry-mirrors/issues?q=label%3A%22sync+image+succeeded%22) 里搜索镜像名即可；没有就按下一节提交。
+> 🔎 **镜像是否已同步？** 打开 [已同步镜像清单 IMAGES.md](IMAGES.md)，按 `Ctrl + F` 搜索镜像名（清单从 SWR 自动生成，每次同步后刷新）；没有就按下一节提交。脚本 / 工具可以读取机器可读版 [images.json](images.json)。
 
 ---
 
@@ -85,7 +85,9 @@ docker tag  swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai:la
 - Docker Hub **非官方镜像必须写「用户名/镜像名」**：✅ `docker.io/vllm/vllm-openai:qwen4` ❌ `docker.io/vllm-openai:qwen4`。
 - 支持 `@sha256:` 摘要；私有镜像（需要登录才能拉取）无法同步。
 
-> 🔒 为防止滥用，Issue 同步目前只对仓库成员开放（仓库变量 `ALLOW_PUBLIC_SYNC=true` 可开放给所有人）。其他用户提交的 Issue 会被自动关闭，可在 Issue 下留言请维护者代为同步。同步失败时请修正镜像名后**新建** Issue 重试。
+**失败重试 / 代为同步**：在 Issue 下评论 `/retry`（或 `/sync`），会按 Issue **当前标题**重新同步。镜像名写错时，先修改标题再评论即可，不用新建 Issue。
+
+> 🔒 为防止滥用，Issue 同步目前只对仓库成员开放（仓库变量 `ALLOW_PUBLIC_SYNC=true` 可开放给所有人，此时 `/retry` 也只允许 Issue 作者本人使用）。其他用户提交的 Issue 会被自动关闭，可在 Issue 下留言说明用途，维护者评论 `/sync` 即可代为同步。
 
 ### 方式二：手动运行工作流（维护者，适合批量 / 超大镜像）
 
@@ -142,10 +144,13 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 
 | 路径 | 作用 |
 |------|------|
-| `.github/workflows/target-image-sync.yml` | Issue / 手动触发的镜像同步工作流 |
+| `.github/workflows/target-image-sync.yml` | Issue / `/retry` 评论 / 手动触发的镜像同步工作流 |
+| `.github/workflows/update-index.yml` | 同步完成后从 SWR 生成 `IMAGES.md` 与 `images.json` |
 | `.github/scripts/sync-image.sh` | 镜像名校验、权限判断、skopeo 复制、设为公开、回复结果 |
 | `.github/scripts/swr-login.sh` | 由 AK/SK 计算 SWR 长期登录凭据并登录 |
 | `.github/scripts/manifest_info.py` | 解析架构列表与镜像大小，用于回复 |
+| `.github/scripts/build-index.py` | 调用 SWR API 生成已同步镜像清单 |
+| `.github/scripts/install-tools.sh` | 安装 skopeo 与华为云 CLI |
 | `.github/workflows/ks-v4.1.3-sync.yml` | KubeSphere v4.1.3 全套镜像的批量同步（手动触发） |
 | `dockerproxy/` | 自建实时镜像代理的部署文档 |
 
@@ -173,7 +178,7 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 - **找不到官方镜像**：Docker Hub 非官方镜像要写成「用户名/镜像名」。
 - **私有镜像**：需要登录才能拉取的镜像无法同步。
 
-修正后新建 Issue 即可。
+修正 Issue 标题后评论 `/retry` 即可重试。
 </details>
 
 <details>
