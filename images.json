@@ -1,0 +1,304 @@
+{
+ "registry": "swr.cn-east-3.myhuaweicloud.com",
+ "namespace": "sreyun",
+ "images": [
+  {
+   "source": "docker.io/alpine",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/alpine",
+   "tags": [
+    "3.20"
+   ],
+   "public": true,
+   "downloads": 6,
+   "size": 3630933,
+   "updated": "2026-07-10"
+  },
+  {
+   "source": "docker.io/docker",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/docker",
+   "tags": [
+    "27-dind",
+    "27-cli"
+   ],
+   "public": true,
+   "downloads": 4,
+   "size": 208631639,
+   "updated": "2026-07-22"
+  },
+  {
+   "source": "docker.io/gitlab/gitlab-ce",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/gitlab/gitlab-ce",
+   "tags": [
+    "19.0.2-ce.0"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 1311817069,
+   "updated": "2026-06-18"
+  },
+  {
+   "source": "docker.io/golang",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/golang",
+   "tags": [
+    "1.27-alpine",
+    "1.22-alpine"
+   ],
+   "public": true,
+   "downloads": 4,
+   "size": 148627975,
+   "updated": "2026-11-12"
+  },
+  {
+   "source": "docker.io/grafana/grafana",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/grafana/grafana",
+   "tags": [
+    "10.4.19"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 126023299,
+   "updated": "2025-11-21"
+  },
+  {
+   "source": "docker.io/haxqer/jira",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/haxqer/jira",
+   "tags": [
+    "10.7.3"
+   ],
+   "public": true,
+   "downloads": 4,
+   "size": 1610472825,
+   "updated": "2025-09-02"
+  },
+  {
+   "source": "docker.io/henrygd/beszel",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/henrygd/beszel",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 12236028,
+   "updated": "2025-10-28"
+  },
+  {
+   "source": "docker.io/hiromuhota/webspoon",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/hiromuhota/webspoon",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 1191742848,
+   "updated": "2025-10-24"
+  },
+  {
+   "source": "docker.io/infiniflow/ragflow",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/infiniflow/ragflow",
+   "tags": [
+    "v0.26.1"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 3494171339,
+   "updated": "2026-06-29"
+  },
+  {
+   "source": "docker.io/jc21/nginx-proxy-manager",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/jc21/nginx-proxy-manager",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 380169170,
+   "updated": "2025-11-11"
+  },
+  {
+   "source": "docker.io/justsong/one-api",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/justsong/one-api",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 25941671,
+   "updated": "2026-07-31"
+  },
+  {
+   "source": "docker.io/library/busybox",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/busybox",
+   "tags": [
+    "1.37",
+    "1.36"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 34577045,
+   "updated": "2026-12-05"
+  },
+  {
+   "source": "docker.io/mysql",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/mysql",
+   "tags": [
+    "5.7.44",
+    "5.7.43",
+    "5.7.42",
+    "5.7.41"
+   ],
+   "public": true,
+   "downloads": 2,
+   "size": 608394306,
+   "updated": "2025-08-22"
+  },
+  {
+   "source": "docker.io/nginx",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/nginx",
+   "tags": [
+    "stable-alpine3.21-perl",
+    "latest"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 93715490,
+   "updated": "2026-02-25"
+  },
+  {
+   "source": "docker.io/node",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/node",
+   "tags": [
+    "22-alpine",
+    "20-alpine"
+   ],
+   "public": true,
+   "downloads": 164,
+   "size": 105791500,
+   "updated": "2026-07-16"
+  },
+  {
+   "source": "docker.io/p3terx/aria2-pro",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/p3terx/aria2-pro",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 3,
+   "size": 12749775,
+   "updated": "2026-09-21"
+  },
+  {
+   "source": "docker.io/postgres",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/postgres",
+   "tags": [
+    "18-alpine"
+   ],
+   "public": true,
+   "downloads": 4,
+   "size": 119982710,
+   "updated": "2026-07-10"
+  },
+  {
+   "source": "docker.io/uozi/nginx-ui",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/uozi/nginx-ui",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 115651239,
+   "updated": "2025-11-11"
+  },
+  {
+   "source": "docker.io/victoriametrics/victoria-metrics",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/victoriametrics/victoria-metrics",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 4,
+   "size": 17443613,
+   "updated": "2026-07-10"
+  },
+  {
+   "source": "docker.io/vllm/vllm-openai",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/vllm/vllm-openai",
+   "tags": [
+    "v0.28.0-cu129",
+    "v0.11.2",
+    "qwen4-x86_64-cu132",
+    "qwen38",
+    "latest"
+   ],
+   "public": true,
+   "downloads": 2,
+   "size": 50354234388,
+   "updated": "2026-12-05"
+  },
+  {
+   "source": "gcr.io/distroless/static-debian12",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/gcr.io/distroless/static-debian12",
+   "tags": [
+    "nonroot"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 718462,
+   "updated": "2026-11-12"
+  },
+  {
+   "source": "ghcr.io/1186258278/openclaw-zh",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/ghcr.io/1186258278/openclaw-zh",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 3,
+   "size": 1274830825,
+   "updated": "2026-02-25"
+  },
+  {
+   "source": "ghcr.io/kafbat/kafka-ui",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/ghcr.io/kafbat/kafka-ui",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 222970250,
+   "updated": "2026-05-26"
+  },
+  {
+   "source": "ghcr.io/nezhahq/nezha",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/ghcr.io/nezhahq/nezha",
+   "tags": [
+    "v1.14.9"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 31758839,
+   "updated": "2025-10-28"
+  },
+  {
+   "source": "ghcr.io/open-webui/open-webui",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/ghcr.io/open-webui/open-webui",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 1541675941,
+   "updated": "2025-12-10"
+  },
+  {
+   "source": "ghcr.io/tapdata/tapdata",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/ghcr.io/tapdata/tapdata",
+   "tags": [
+    "latest"
+   ],
+   "public": true,
+   "downloads": 4,
+   "size": 2258499126,
+   "updated": "2026-07-03"
+  }
+ ]
+}
