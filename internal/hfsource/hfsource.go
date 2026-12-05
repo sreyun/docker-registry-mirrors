@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/sreyun/docker-registry-mirrors/internal/download"
+	"github.com/sreyun/docker-registry-mirrors/internal/modelpack"
 	"github.com/sreyun/docker-registry-mirrors/internal/names"
 	"github.com/sreyun/docker-registry-mirrors/internal/registry"
 )
@@ -31,7 +32,9 @@ type File struct {
 type Plan struct {
 	Source string // 展示用名称
 	Commit string // 提交 / 版本标识（可能为空）
-	Files  []File
+	// Licenses 是模型卡中声明的许可证（仅 HuggingFace 来源提供）
+	Licenses []string
+	Files    []File
 }
 
 // ErrGated 表示模型需要授权（gated）或是私有模型。
@@ -48,7 +51,7 @@ func FromSWR(c *registry.Client, namespace, name, rev string) (*Plan, error) {
 	}
 	p := &Plan{Source: "镜像仓库 " + c.Host, Commit: m.Annotations["org.opencontainers.image.revision"]}
 	for _, l := range m.Layers {
-		path := l.Annotations["org.opencontainers.image.title"]
+		path := modelpack.FilePath(l.Annotations) // ModelPack 的 org.cncf.model.filepath，旧格式回退到 OCI 标题注解
 		if !names.SafeRelPath(path) || !registry.ValidDigest(l.Digest) {
 			return nil, fmt.Errorf("清单里有不安全的文件路径或摘要：%q", path)
 		}
@@ -175,6 +178,9 @@ func FromHF(ctx context.Context, endpoint, token, name, rev string) (*Plan, erro
 		SHA      string `json:"sha"`
 		Private  bool   `json:"private"`
 		Gated    any    `json:"gated"` // false 或 "auto" / "manual"
+		CardData struct {
+			License any `json:"license"` // 字符串或字符串数组
+		} `json:"cardData"`
 		Siblings []struct {
 			RFilename string `json:"rfilename"`
 			Size      int64  `json:"size"`
@@ -194,6 +200,16 @@ func FromHF(ctx context.Context, endpoint, token, name, rev string) (*Plan, erro
 		return nil, fmt.Errorf("HuggingFace 没有返回有效的提交 sha")
 	}
 	p := &Plan{Source: "HuggingFace（" + endpoint + "）", Commit: info.SHA}
+	switch l := info.CardData.License.(type) {
+	case string:
+		p.Licenses = []string{l}
+	case []any:
+		for _, v := range l {
+			if s, ok := v.(string); ok {
+				p.Licenses = append(p.Licenses, s)
+			}
+		}
+	}
 	for _, s := range info.Siblings {
 		if s.RFilename == ".gitattributes" {
 			continue

@@ -271,7 +271,7 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 | `.github/workflows/update-index.yml` | 同步完成后从 SWR 生成 `IMAGES.md` 与 `images.json` |
 | `.github/scripts/sync-image.sh` | 镜像名校验、skopeo / oras 复制、设为公开、回复结果 |
 | `.github/scripts/sync-file.sh` | 下载地址校验、下载并 oras push、回复下载命令 |
-| `.github/scripts/sync-hf.sh`、`hf_plan.py` | HF 模型逐文件流式同步、生成 OCI 清单、断点续传 |
+| `.github/scripts/sync-hf.sh` | HF 模型逐文件流式同步、生成 CNCF ModelPack 清单（swr-mirror modelpack）、断点续传 |
 | `.github/scripts/common.sh` | 两个同步脚本共用的回复、权限、关闭 issue 等函数 |
 | `.github/scripts/swr-login.sh` | 由 AK/SK 计算 SWR 长期登录凭据并登录 |
 | `.github/scripts/manifest_info.py` | 解析架构列表与镜像大小，用于回复 |

@@ -5,7 +5,8 @@
 #   sync     逐个文件下载 → 推送 blob → 生成清单、打标签、设为公开、回复用法
 #   failed   工作流意外失败时回复并关闭 issue
 #
-# 存放位置：<REGISTRY>/<NAMESPACE>/models/huggingface.co/<org>/<name>（小写），标签为完整提交 sha 与分支名
+# 存放位置：<REGISTRY>/<NAMESPACE>/models/huggingface.co/<org>/<name>（小写），标签为完整提交 sha 与分支名；
+# 清单符合 CNCF ModelPack 规范（https://github.com/modelpack/model-spec），可用 modctl 等工具直接拉取。
 # 文件逐个流式处理，磁盘只需容纳最大的单个文件；大文件按 HF 提供的 sha256 断点续传（已推送的跳过）。
 set -euo pipefail
 
@@ -16,7 +17,7 @@ source "$(dirname "$0")/common.sh"
 
 MAX_MODELS=3
 MAX_BYTES=$(( ${HF_MAX_GB:-40} * 1024 * 1024 * 1024 ))
-EMPTY_DIGEST=44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
+MODELPACK_TYPE=application/vnd.cncf.model.manifest.v1+json # CNCF ModelPack 清单的 artifactType
 NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'
 REV_RE='^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$'
 
@@ -66,7 +67,7 @@ sync() {
   tmp=$(mktemp -d) # 全局变量：EXIT trap 在函数返回后执行，读不到 local
   trap 'rm -rf "${tmp:-}"' EXIT
 
-  local m name rev repo R commit kind path size sha got total nfiles reused status err short
+  local m name rev repo R commit kind path size sha got total nfiles reused status err short existing upgrade
   while IFS= read -r m; do
     [ -n "$m" ] || continue
     valid "$m" || { fail=$((fail + 1)); continue; } # 纵深防御
@@ -75,19 +76,24 @@ sync() {
     R="$REGISTRY/$NAMESPACE/$repo"
     echo "::group::$name@$rev"
 
-    if ! python3 .github/scripts/hf_plan.py plan "$name" "$rev" "$MAX_BYTES" > "$tmp/plan" 2> "$tmp/err"; then
-      report+="### ❌ \`$name@$rev\`"$'\n'"$(clean "$(tail -1 "$tmp/err")")"$'\n\n'
+    # 文件列表、大小上限、受限模型判断由 swr-mirror（internal/hfsource）完成
+    if ! swr-mirror modelpack plan "$name" "$rev" "$MAX_BYTES" > "$tmp/plan" 2> "$tmp/err"; then
+      report+="### ❌ \`$name@$rev\`"$'\n'"$(clean "$(sed 's/^错误：//' "$tmp/err" | tail -1)")"$'\n\n'
       fail=$((fail + 1)); echo "::endgroup::"; continue
     fi
     commit=$(awk -F'\t' '$1=="commit"{print $2}' "$tmp/plan")
-    total=0 nfiles=0 reused=0 err=""
+    [[ $commit =~ ^[a-f0-9]{40}$ ]] || { report+="### ❌ \`$name@$rev\`"$'\n'"无法确定提交 sha"$'\n\n'; fail=$((fail + 1)); echo "::endgroup::"; continue; }
+    total=0 nfiles=0 reused=0 err="" upgrade=false
     : > "$tmp/layers"
 
-    if oras manifest fetch --descriptor "$R:$commit" > /dev/null 2>&1; then
+    # 已是 ModelPack 格式的同一提交：跳过；旧格式（v1.1 及以前）：复用已有文件，只重新生成清单完成升级
+    existing=$(oras manifest fetch "$R:$commit" 2>/dev/null || true)
+    if [ -n "$existing" ] && grep -q "\"artifactType\":\"$MODELPACK_TYPE\"" <<<"$existing"; then
       status="目标仓库已有该提交，跳过上传"
       total=$(awk -F'\t' '$1=="file"{s+=$3} END{print s+0}' "$tmp/plan")
       nfiles=$(grep -c '^file' "$tmp/plan")
     else
+      [ -n "$existing" ] && upgrade=true
       # 计划文件走 fd 3，避免循环里的 curl / oras 读到 stdin
       while IFS=$'\t' read -r -u 3 kind path size sha; do
         [ "$kind" = file ] || continue
@@ -113,17 +119,24 @@ sync() {
       done 3< "$tmp/plan"
 
       if [ -z "$err" ]; then
-        printf '{}' > "$tmp/cfg"
-        python3 .github/scripts/hf_plan.py manifest "$commit" "https://huggingface.co/$name/tree/$commit" "$tmp/layers" > "$tmp/manifest.json"
-        oras blob push "$R@sha256:$EMPTY_DIGEST" "$tmp/cfg" > /dev/null 2> "$tmp/err" &&
-          oras manifest push "$R:$commit" "$tmp/manifest.json" > /dev/null 2>> "$tmp/err" ||
-          err="推送清单失败：$(clean "$(tail -1 "$tmp/err")")"
+        # 生成 CNCF ModelPack 清单与 config（swr-mirror modelpack build），先推 config，再推清单
+        local lic=() cfgdigest
+        while IFS= read -r l; do [ -n "$l" ] && lic+=(--license "$l"); done < <(awk -F'\t' '$1=="license"{print $2}' "$tmp/plan")
+        if cfgdigest=$(swr-mirror modelpack build --name "$name" --commit "$commit" --source "https://huggingface.co/$name/tree/$commit" \
+             "${lic[@]}" --layers "$tmp/layers" --out "$tmp/mp" 2> "$tmp/err"); then
+          oras blob push "$R@sha256:$cfgdigest" "$tmp/mp/config.json" > /dev/null 2> "$tmp/err" &&
+            oras manifest push "$R:$commit" "$tmp/mp/manifest.json" > /dev/null 2>> "$tmp/err" ||
+            err="推送清单失败：$(clean "$(tail -1 "$tmp/err")")"
+        else
+          err="生成清单失败：$(clean "$(tail -1 "$tmp/err")")"
+        fi
       fi
       if [ -n "$err" ]; then
         report+="### ❌ \`$name@$rev\`"$'\n'"$err（已推送的文件会保留，评论 \`/retry\` 可续传）"$'\n\n'
         fail=$((fail + 1)); echo "::endgroup::"; continue
       fi
       status="同步完成（$nfiles 个文件，复用已有 $reused 个）"
+      if $upgrade; then status="已升级为 CNCF ModelPack 格式（$nfiles 个文件，复用已有 $reused 个）"; fi
     fi
 
     # 分支名标签指向本次提交；提交 sha 标签不可变，可用于固定版本

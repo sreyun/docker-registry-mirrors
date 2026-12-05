@@ -49,7 +49,8 @@ m = json.load(sys.stdin)
 ok = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$")
 print("rev", m.get("annotations", {}).get("org.opencontainers.image.revision", "?"))
 for l in m.get("layers", []):
-    p = l.get("annotations", {}).get("org.opencontainers.image.title", "")
+    a = l.get("annotations", {})
+    p = a.get("org.cncf.model.filepath") or a.get("org.opencontainers.image.title", "")  # ModelPack 注解优先，兼容旧格式
     d = l.get("digest", "")
     if not ok.match(p) or ".." in p.split("/") or not re.fullmatch(r"sha256:[a-f0-9]{64}", d):
         sys.exit("清单里有不安全的文件路径：" + p)
