@@ -10,8 +10,21 @@
     "jq-1.8.2__jq-linux-amd64"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 1,
    "size": 2267914,
+   "updated": "2026-12-05"
+  },
+  {
+   "kind": "hf",
+   "source": "huggingface.co/qwen/qwen3-0.6b",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/models/huggingface.co/qwen/qwen3-0.6b",
+   "tags": [
+    "main",
+    "c1899de289a04d12100db370d81485cdf75e47ca"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 3038415350,
    "updated": "2026-12-05"
   },
   {
@@ -157,7 +170,7 @@
     "1.36"
    ],
    "public": true,
-   "downloads": 2,
+   "downloads": 3,
    "size": 34577045,
    "updated": "2026-12-05"
   },
@@ -346,7 +359,7 @@
     "135m"
    ],
    "public": true,
-   "downloads": 1,
+   "downloads": 2,
    "size": 91739413,
    "updated": "2026-12-05"
   }

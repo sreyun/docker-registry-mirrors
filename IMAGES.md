@@ -1,11 +1,12 @@
 # 已同步清单
 
-> 由工作流自动生成，请勿手动编辑 · 镜像 **26** 个 · Ollama 模型 **1** 个 · 文件仓库 **1** 个 · 更新于 2026-12-05 07:25 UTC
+> 由工作流自动生成，请勿手动编辑 · 镜像 **26** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **1** 个 · 更新于 2026-12-05 07:42 UTC
 
-按 `Ctrl + F` 搜索。没有找到？[同步镜像 / 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml) · [同步文件](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml)
+按 `Ctrl + F` 搜索。没有找到？[同步镜像 / Ollama 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml) · [同步 HuggingFace 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-model.yml) · [同步文件](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml)
 
 - [容器镜像](#容器镜像)
 - [Ollama 模型](#ollama-模型)
+- [HuggingFace 模型（vLLM）](#huggingface-模型vllm)
 - [文件（GitHub Release）](#文件github-release)
 
 ## 容器镜像
@@ -27,7 +28,7 @@
 | `docker.io/infiniflow/ragflow` | `v0.26.1` | 3.3 GB | 0 | 2026-06-29 |
 | `docker.io/jc21/nginx-proxy-manager` | `latest` | 363 MB | 1 | 2025-11-11 |
 | `docker.io/justsong/one-api` | `latest` | 25 MB | 0 | 2026-07-31 |
-| `docker.io/library/busybox` | `1.37` `1.36` | 33 MB | 2 | 2026-12-05 |
+| `docker.io/library/busybox` | `1.37` `1.36` | 33 MB | 3 | 2026-12-05 |
 | `docker.io/mysql` | `5.7.44` `5.7.43` `5.7.42` `5.7.41` | 580 MB | 2 | 2025-08-22 |
 | `docker.io/nginx` | `stable-alpine3.21-perl` `latest` | 89 MB | 1 | 2026-02-25 |
 | `docker.io/node` | `22-alpine` `20-alpine` | 101 MB | 164 | 2026-07-16 |
@@ -59,7 +60,15 @@
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
-| `smollm` | `135m` | 87 MB | 1 | 2026-12-05 |
+| `smollm` | `135m` | 87 MB | 2 | 2026-12-05 |
+
+## HuggingFace 模型（vLLM）
+
+下载：`curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/hf-pull.sh | bash -s -- <组织>/<模型>`，然后 `vllm serve ./<模型>`。标签为分支名与完整提交 sha。
+
+| 名称 | 标签 | 大小 | 拉取次数 | 更新 |
+|---|---|---|---|---|
+| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 2.8 GB | 1 | 2026-12-05 |
 
 ## 文件（GitHub Release）
 
@@ -67,4 +76,4 @@
 
 | 仓库 | 已同步文件 | 大小 | 下载次数 | 更新 |
 |---|---|---|---|---|
-| `github.com/jqlang/jq` | `jq-1.8.2__jq-linux-amd64` | 2 MB | 0 | 2026-12-05 |
+| `github.com/jqlang/jq` | `jq-1.8.2__jq-linux-amd64` | 2 MB | 1 | 2026-12-05 |
