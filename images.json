@@ -24,7 +24,7 @@
     "jdk8u514-b01__OpenJDK8U-jdk_aarch64_linux_hotspot_8u514b01.tar.gz"
    ],
    "public": true,
-   "downloads": 3,
+   "downloads": 9,
    "size": 206248778,
    "updated": ""
   },
@@ -79,7 +79,7 @@
     "v5.8.9__emqx-5.8.9-el8-amd64.tar.gz"
    ],
    "public": true,
-   "downloads": 2,
+   "downloads": 8,
    "size": 433223053,
    "updated": ""
   },
@@ -104,7 +104,7 @@
     "jq-1.8.2__jq-linux-amd64"
    ],
    "public": true,
-   "downloads": 17,
+   "downloads": 18,
    "size": 2267914,
    "updated": ""
   },
@@ -117,7 +117,7 @@
     "RELEASE.2025-08-13T08-35-41Z__mc.linux-amd64.RELEASE.2025-08-13T08-35-41Z"
    ],
    "public": true,
-   "downloads": 1,
+   "downloads": 4,
    "size": 59240820,
    "updated": ""
   },
@@ -130,7 +130,7 @@
     "RELEASE.2022-05-26T05-48-41Z__minio.linux-amd64.RELEASE.2022-05-26T05-48-41Z"
    ],
    "public": true,
-   "downloads": 1,
+   "downloads": 4,
    "size": 188956676,
    "updated": ""
   },
@@ -143,7 +143,7 @@
     "v2.3.7__mongosh-2.3.7-linux-arm64.tgz"
    ],
    "public": true,
-   "downloads": 1,
+   "downloads": 4,
    "size": 162967347,
    "updated": ""
   },
@@ -260,7 +260,7 @@
     "c1899de289a04d12100db370d81485cdf75e47ca"
    ],
    "public": true,
-   "downloads": 34,
+   "downloads": 36,
    "size": 1519207673,
    "updated": ""
   },
@@ -434,6 +434,18 @@
    "public": true,
    "downloads": 1,
    "size": 570113483,
+   "updated": ""
+  },
+  {
+   "kind": "image",
+   "source": "docker.io/library/registry",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/registry",
+   "tags": [
+    "2"
+   ],
+   "public": true,
+   "downloads": 0,
+   "size": 58331878,
    "updated": ""
   },
   {

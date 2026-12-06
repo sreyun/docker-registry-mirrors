@@ -1,6 +1,6 @@
 # 已同步清单
 
-> 由工作流自动生成，请勿手动编辑 · 镜像 **31** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **17** 个 · 更新于 2026-12-05 17:37 UTC
+> 由工作流自动生成，请勿手动编辑 · 镜像 **32** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **17** 个 · 更新于 2026-12-06 04:10 UTC
 
 按 `Ctrl + F` 搜索。没有找到？[同步镜像 / Ollama 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml) · [同步 HuggingFace 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-model.yml) · [同步文件](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml)
 
@@ -13,7 +13,7 @@
 
 拉取：`docker pull swr.cn-east-3.myhuaweicloud.com/sreyun/<名称>:<标签>`
 
-### docker.io（25）
+### docker.io（26）
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
@@ -31,6 +31,7 @@
 | `docker.io/library/busybox` | `1.37` `1.36` | 33 MB | 137 |  |
 | `docker.io/library/mysql` | `8.4` `5.7.44` | 608 MB | 0 |  |
 | `docker.io/library/nginx` | `1.27` | 544 MB | 1 |  |
+| `docker.io/library/registry` | `2` | 56 MB | 0 |  |
 | `docker.io/linuxserver/nginx` | `amd64-1.28.0` | 56 MB | 0 |  |
 | `docker.io/mysql` | `5.7.44` `5.7.43` `5.7.42` `5.7.41` | 580 MB | 2 |  |
 | `docker.io/nginx` | `stable-alpine3.21-perl` `latest` | 89 MB | 1 |  |
@@ -73,7 +74,7 @@
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
-| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 1.4 GB | 34 |  |
+| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 1.4 GB | 36 |  |
 
 ## 文件（GitHub Release）
 
@@ -82,16 +83,16 @@
 | 仓库 | 已同步文件 | 大小 | 下载次数 | 更新 |
 |---|---|---|---|---|
 | `github.com/adoptium/temurin17-binaries` | `jdk-17.0.13-2B11__OpenJDK17U-jre_x64_linux_hotspot_17.0.13_11.tar.gz` `jdk-17.0.13-2B11__OpenJDK17U-jre_aarch64_linux_hotspot_17.0.13_11.tar.gz` | 87 MB | 2 |  |
-| `github.com/adoptium/temurin8-binaries` | `jdk8u514-b01__OpenJDK8U-jdk_x64_linux_hotspot_8u514b01.tar.gz` `jdk8u514-b01__OpenJDK8U-jdk_aarch64_linux_hotspot_8u514b01.tar.gz` | 197 MB | 3 |  |
+| `github.com/adoptium/temurin8-binaries` | `jdk8u514-b01__OpenJDK8U-jdk_x64_linux_hotspot_8u514b01.tar.gz` `jdk8u514-b01__OpenJDK8U-jdk_aarch64_linux_hotspot_8u514b01.tar.gz` | 197 MB | 9 |  |
 | `github.com/alibaba/nacos` | `2.4.3__nacos-server-2.4.3.tar.gz` | 146 MB | 1 |  |
 | `github.com/aristocratos/btop` | `v1.4.8__btop-x86_64-unknown-linux-musl.tar.gz` `v1.4.8__btop-aarch64-unknown-linux-musl.tar.gz` | 2 MB | 2 |  |
 | `github.com/docker/compose` | `v5.8.0__docker-compose-linux-x86_64` `v5.8.0__docker-compose-linux-aarch64` | 64 MB | 2 |  |
-| `github.com/emqx/emqx` | `v5.8.9__emqx-5.8.9-ubuntu22.04-arm64.tar.gz` `v5.8.9__emqx-5.8.9-ubuntu22.04-amd64.tar.gz` `v5.8.9__emqx-5.8.9-el9-arm64.tar.gz` `v5.8.9__emqx-5.8.9-el9-amd64.tar.gz` `v5.8.9__emqx-5.8.9-el8-arm64.tar.gz` `v5.8.9__emqx-5.8.9-el8-amd64.tar.gz` | 413 MB | 2 |  |
+| `github.com/emqx/emqx` | `v5.8.9__emqx-5.8.9-ubuntu22.04-arm64.tar.gz` `v5.8.9__emqx-5.8.9-ubuntu22.04-amd64.tar.gz` `v5.8.9__emqx-5.8.9-el9-arm64.tar.gz` `v5.8.9__emqx-5.8.9-el9-amd64.tar.gz` `v5.8.9__emqx-5.8.9-el8-arm64.tar.gz` `v5.8.9__emqx-5.8.9-el8-amd64.tar.gz` | 413 MB | 8 |  |
 | `github.com/etcd-io/etcd` | `v3.5.17__etcd-v3.5.17-linux-arm64.tar.gz` `v3.5.17__etcd-v3.5.17-linux-amd64.tar.gz` | 37 MB | 0 |  |
-| `github.com/jqlang/jq` | `jq-1.8.2__jq-linux-amd64` | 2 MB | 17 |  |
-| `github.com/minio/mc` | `RELEASE.2025-08-13T08-35-41Z__mc.linux-arm64.RELEASE.2025-08-13T08-35-41Z` `RELEASE.2025-08-13T08-35-41Z__mc.linux-amd64.RELEASE.2025-08-13T08-35-41Z` | 56 MB | 1 |  |
-| `github.com/minio/minio` | `RELEASE.2022-05-26T05-48-41Z__minio.linux-arm64.RELEASE.2022-05-26T05-48-41Z` `RELEASE.2022-05-26T05-48-41Z__minio.linux-amd64.RELEASE.2022-05-26T05-48-41Z` | 180 MB | 1 |  |
-| `github.com/mongodb-js/mongosh` | `v2.3.7__mongosh-2.3.7-linux-x64.tgz` `v2.3.7__mongosh-2.3.7-linux-arm64.tgz` | 155 MB | 1 |  |
+| `github.com/jqlang/jq` | `jq-1.8.2__jq-linux-amd64` | 2 MB | 18 |  |
+| `github.com/minio/mc` | `RELEASE.2025-08-13T08-35-41Z__mc.linux-arm64.RELEASE.2025-08-13T08-35-41Z` `RELEASE.2025-08-13T08-35-41Z__mc.linux-amd64.RELEASE.2025-08-13T08-35-41Z` | 56 MB | 4 |  |
+| `github.com/minio/minio` | `RELEASE.2022-05-26T05-48-41Z__minio.linux-arm64.RELEASE.2022-05-26T05-48-41Z` `RELEASE.2022-05-26T05-48-41Z__minio.linux-amd64.RELEASE.2022-05-26T05-48-41Z` | 180 MB | 4 |  |
+| `github.com/mongodb-js/mongosh` | `v2.3.7__mongosh-2.3.7-linux-x64.tgz` `v2.3.7__mongosh-2.3.7-linux-arm64.tgz` | 155 MB | 4 |  |
 | `github.com/ncabatoff/process-exporter` | `v0.8.7__process-exporter-0.8.7.linux-arm64.tar.gz` `v0.8.7__process-exporter-0.8.7.linux-amd64.tar.gz` | 8 MB | 0 |  |
 | `github.com/obsidiandynamics/kafdrop` | `4.1.0__kafdrop-4.1.0.jar` | 72 MB | 0 |  |
 | `github.com/opentsdb/opentsdb` | `v2.4.1__opentsdb-2.4.1-1-20210902183110-root.noarch.rpm` | 12 MB | 0 |  |
