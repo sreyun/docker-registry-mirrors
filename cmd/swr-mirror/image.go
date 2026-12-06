@@ -57,13 +57,17 @@ func runImage(args []string) error {
 	var failed []string
 	for i, ref := range refs {
 		in := pos[i]
-		target := host + "/" + ns + "/" + ref
+		repo, tag := names.SplitRef(ref)
+		sep := ":"
+		if strings.Contains(ref, "@") {
+			sep = "@"
+		}
+		target := host + "/" + f.repo(ns, repo) + sep + tag
 		if *printOnly {
 			fmt.Println(target)
 			continue
 		}
-		repo, tag := names.SplitRef(ref)
-		if _, _, err := client.FetchManifest(ns+"/"+repo, tag); err != nil {
+		if _, _, err := client.FetchManifest(f.repo(ns, repo), tag); err != nil {
 			if errors.Is(err, registry.ErrNotFound) {
 				fmt.Fprintln(os.Stderr, "错误："+notSynced(ref, ref).Error())
 				failed = append(failed, in)

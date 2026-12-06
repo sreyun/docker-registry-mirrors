@@ -7,7 +7,7 @@
 #
 # 模型需先同步到镜像仓库（提 Sync Image issue，标题写 registry.ollama.ai/library/qwen3:0.6b）。
 # 为什么不能直接 `ollama pull swr...`：Ollama 客户端用自己的签名去换 token，SWR 不认，会返回 401。
-# 环境变量：MIRROR（默认 swr.cn-east-3.myhuaweicloud.com/sreyun）、OLLAMA_MODELS（模型目录）
+# 环境变量：MIRROR（默认 swr.cn-east-3.myhuaweicloud.com/sreyun，内网 HTTP 仓库写 http://…）、LAYOUT（flat：仓库名压平）、OLLAMA_MODELS（模型目录）
 set -euo pipefail
 
 MIRROR=${MIRROR:-swr.cn-east-3.myhuaweicloud.com/sreyun}
@@ -37,7 +37,15 @@ scheme=https; case $MIRROR in http://*) scheme=http ;; esac
 MIRROR=${MIRROR#http://}; MIRROR=${MIRROR#https://}
 registry=${MIRROR%%/*}
 base="$scheme://$registry"
-repo="${MIRROR#*/}/$SRC_HOST/$name"
+# LAYOUT=flat：镜像仓库把多级路径压平成一级（阿里云 / 腾讯云个人版），规则与 swr-mirror 相同
+flat() {
+  [ "${LAYOUT:-nested}" = flat ] || { printf '%s' "$1"; return; }
+  local r
+  r=$(printf '%s' "$1" | tr '/:' '__')
+  if [ "${#r}" -gt 64 ]; then r="${r:0:47}-$(printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)"; fi
+  printf '%s' "$r"
+}
+repo="${MIRROR#*/}/$(flat "$SRC_HOST/$name")"
 accept='application/vnd.docker.distribution.manifest.v2+json'
 
 # 标准 Bearer challenge：按 WWW-Authenticate 匿名换 token（华为云 SWR、Harbor、阿里云 ACR 等）；无需认证的仓库不带 token

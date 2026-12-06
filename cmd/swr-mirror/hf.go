@@ -49,7 +49,9 @@ func runHF(args []string) error {
 		plan func() (*hfsource.Plan, error)
 	}
 	all := []attempt{
-		{"mirror", func() (*hfsource.Plan, error) { return hfsource.FromSWR(f.client(host), ns, name, rev) }},
+		{"mirror", func() (*hfsource.Plan, error) {
+			return hfsource.FromSWR(f.client(host), f.repo(ns, names.HFRepo(name)), rev)
+		}},
 		{"modelscope", func() (*hfsource.Plan, error) { return hfsource.FromModelScope(ctx, name, rev) }},
 		{"hf", func() (*hfsource.Plan, error) {
 			return hfsource.FromHF(ctx, *endpoint, os.Getenv("HF_TOKEN"), name, rev)

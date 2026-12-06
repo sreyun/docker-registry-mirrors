@@ -43,8 +43,8 @@ var ErrGated = errors.New("无法访问")
 var sha40 = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 // FromSWR 读取镜像仓库中同步好的模型清单。
-func FromSWR(c *registry.Client, namespace, name, rev string) (*Plan, error) {
-	repo := namespace + "/" + names.HFRepo(name)
+// repo 是仓库中的完整仓库名（<命名空间>/models/huggingface.co/<组织>/<模型>，flat 布局时压平）。
+func FromSWR(c *registry.Client, repo, rev string) (*Plan, error) {
 	m, _, err := c.GetManifest(repo, rev, registry.MediaOCIManifest)
 	if err != nil {
 		return nil, err

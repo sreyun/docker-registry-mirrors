@@ -33,7 +33,6 @@ type Job struct {
 	Finished  *time.Time `json:"finished_at,omitempty"`
 	Items     []string   `json:"items,omitempty"` // 校验通过、实际同步的条目（prepare 的输出）
 	Origin    string     `json:"origin"`          // 提交时访问本服务的地址，用于生成结果里的链接
-	PublicReg string     `json:"public_registry"` // 客户端拉取用的仓库地址（结果里的命令使用）
 	Requester string     `json:"requester,omitempty"`
 }
 

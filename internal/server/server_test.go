@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sreyun/docker-registry-mirrors/internal/targets"
 )
 
 func TestParseOutputs(t *testing.T) {
@@ -56,39 +58,33 @@ func TestSplitInput(t *testing.T) {
 	}
 }
 
-func TestPublicRegistry(t *testing.T) {
-	c := &Config{Registry: "registry:5000", Namespace: "mirror", PlainHTTP: true, PublicPlain: true}
+func TestClientRegistry(t *testing.T) {
+	c := &Config{}
+	tg := targets.Target{Registry: "registry:5000", Namespace: "mirror", PlainHTTP: true}
 	for host, want := range map[string]string{
 		"192.168.1.10:8080": "192.168.1.10:5000",
 		"mirror.lan":        "mirror.lan:5000",
 		"[::1]:8080":        "[::1]:5000",
 		"bad host!":         "registry:5000",
 	} {
-		if got := c.publicRegistry(host); got != want {
-			t.Errorf("publicRegistry(%q) = %q，期望 %q", host, got, want)
+		if got, _ := c.clientRegistry(tg, host); got != want {
+			t.Errorf("clientRegistry(%q) = %q，期望 %q", host, got, want)
 		}
 	}
-	if got := c.mirror("10.0.0.2:8080"); got != "http://10.0.0.2:5000/mirror" {
+	if got := c.mirror(tg, "10.0.0.2:8080"); got != "http://10.0.0.2:5000/mirror" {
 		t.Errorf("mirror = %q", got)
 	}
 	c.PublicPort = "15000"
-	if got := c.publicRegistry("10.0.0.2:8080"); got != "10.0.0.2:15000" {
+	if got, _ := c.clientRegistry(tg, "10.0.0.2:8080"); got != "10.0.0.2:15000" {
 		t.Errorf("应使用 REGISTRY_PORT：%q", got)
 	}
-	c.PublicRegistry = "hub.example.com"
-	if got := c.publicRegistry("10.0.0.2:8080"); got != "hub.example.com" {
-		t.Errorf("配置了 PUBLIC_REGISTRY 时应直接使用：%q", got)
+	tg.PublicRegistry = "https://hub.example.com"
+	if got := c.mirror(tg, "10.0.0.2:8080"); got != "hub.example.com/mirror" {
+		t.Errorf("配置了客户端地址时应直接使用：%q", got)
 	}
-	c = &Config{Registry: "harbor.example.com", Namespace: "mirror"}
-	if got := c.publicRegistry("10.0.0.2:8080"); got != "harbor.example.com" {
+	h := targets.Target{Registry: "harbor.example.com", Namespace: "mirror"}
+	if got := c.mirror(h, "10.0.0.2:8080"); got != "harbor.example.com/mirror" {
 		t.Errorf("域名形式的仓库不应改写：%q", got)
-	}
-}
-
-func TestSWRLogin(t *testing.T) {
-	u, p := swrLogin("swr.cn-north-4.myhuaweicloud.com", "AK", "SK")
-	if u != "cn-north-4@AK" || len(p) != 64 {
-		t.Fatalf("%s %s", u, p)
 	}
 }
 
@@ -121,7 +117,8 @@ prepare)
 sync)
   if [ "$IMAGES" = "docker.io/library/slow:1" ]; then sleep 30; fi
   echo "同步 $IMAGES → $REGISTRY/$NAMESPACE（$GITHUB_EVENT_NAME）"
-  printf '### ✅ %s\n令牌：%s 拉取：%s 架构：%s\n' "$IMAGES" "${ADMIN_TOKEN:-无}" "$PUBLIC_REGISTRY" "$MULTI_ARCH" >> "$GITHUB_STEP_SUMMARY"
+  printf '### ✅ %s\n令牌：%s 拉取：%s 架构：%s 布局：%s 配置：%s 旧变量：%s\n' "$IMAGES" "${ADMIN_TOKEN:-无}" "$PUBLIC_REGISTRY" "$MULTI_ARCH" \
+    "$TARGET_LAYOUT" "$([ -s "$SYNC_TARGETS_FILE" ] && echo 有)" "${REGISTRY_PASSWORD:-无}" >> "$GITHUB_STEP_SUMMARY"
   [ "$IMAGES" != "docker.io/library/fail:1" ] ;;
 esac
 `
@@ -209,7 +206,7 @@ func TestJobFlow(t *testing.T) {
 	}
 	_, detail := call(t, s, "GET", "/api/jobs/1", "", false)
 	report := detail["report"].(string)
-	for _, want := range []string{"### ✅ docker.io/library/nginx:1.27", "令牌：无", "拉取：10.1.2.3:5000", "架构：system"} {
+	for _, want := range []string{"### ✅ docker.io/library/nginx:1.27", "令牌：无", "拉取：10.1.2.3:5000", "架构：system", "布局：nested", "配置：有", "旧变量：无"} {
 		if !strings.Contains(report, want) {
 			t.Fatalf("结果缺少 %q：\n%s", want, report)
 		}
@@ -332,7 +329,8 @@ func TestCatalogFromRegistry(t *testing.T) {
 	})
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
-	c := &catalog{cfg: &Config{Registry: strings.TrimPrefix(ts.URL, "http://"), Namespace: "mirror", PlainHTTP: true, Username: "u", Password: "p"}}
+	tg := targets.Target{Type: "generic", Registry: strings.TrimPrefix(ts.URL, "http://"), Namespace: "mirror", Layout: "nested", PlainHTTP: true, Username: "u", Password: "p"}
+	c := &catalog{cfg: &Config{}, targets: &targetStore{set: targets.Set{Targets: []targets.Target{tg}}}}
 	items, src := c.Get(context.Background())
 	if src != "registry" || len(items) != 2 {
 		t.Fatalf("%s %v", src, items)
@@ -342,25 +340,107 @@ func TestCatalogFromRegistry(t *testing.T) {
 	}
 }
 
-func TestPublicScheme(t *testing.T) {
+// 目标仓库管理接口不需要 bash，Windows 上也运行
+func TestTargetsAPI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ADMIN_TOKEN", "secret-token-123")
+	t.Setenv("DATA_DIR", dir)
 	t.Setenv("REGISTRY", "registry:5000")
 	t.Setenv("REGISTRY_PLAIN_HTTP", "true")
-	for pub, want := range map[string]string{
-		"":                        "http://10.0.0.2:5000/mirror",
-		"https://hub.example.com": "hub.example.com/mirror",
-		"http://10.0.0.9:5000":    "http://10.0.0.9:5000/mirror",
-		"hub.example.com":         "http://hub.example.com/mirror",
-	} {
-		t.Setenv("PUBLIC_REGISTRY", pub)
-		c, err := LoadConfig("test")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := c.mirror("10.0.0.2:8080"); got != want {
-			t.Errorf("PUBLIC_REGISTRY=%q：mirror = %q，期望 %q", pub, got, want)
-		}
-		if !c.PlainHTTP {
-			t.Error("推送目标仍应走 HTTP")
-		}
+	cfg, err := LoadConfig("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 首次启动从环境变量导入
+	if code, _ := call(t, s, "GET", "/api/targets", "", false); code != http.StatusUnauthorized {
+		t.Fatal("查看目标仓库需要令牌")
+	}
+	_, out := call(t, s, "GET", "/api/targets", "", true)
+	list := out["targets"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["primary"] != true || list[0].(map[string]any)["mirror"] != "http://10.1.2.3:5000/mirror" {
+		t.Fatalf("%v", out)
+	}
+
+	// 新增阿里云目标：默认 flat 布局，密码不回显
+	code, out := call(t, s, "POST", "/api/targets", `{"name":"阿里云杭州","registry":"registry.cn-hangzhou.aliyuncs.com","namespace":"myorg","username":"u","password":"p1"}`, true)
+	if code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	a := out["targets"].([]any)[1].(map[string]any)
+	if a["type"] != "aliyun" || a["layout"] != "flat" || a["password"] != nil || a["has_password"] != true || a["primary"] != false {
+		t.Fatalf("%v", a)
+	}
+	id := a["id"].(string)
+
+	// 修改时密码留空表示不变
+	call(t, s, "PUT", "/api/targets/"+id, `{"name":"阿里云","type":"aliyun","registry":"registry.cn-hangzhou.aliyuncs.com","namespace":"myorg","username":"u2","layout":"flat"}`, true)
+	set := s.targets.Get()
+	if set.Targets[1].Password != "p1" || set.Targets[1].Username != "u2" || set.Targets[1].Name != "阿里云" {
+		t.Fatalf("%+v", set.Targets[1])
+	}
+	// 不合法的配置被拒绝
+	if code, _ := call(t, s, "POST", "/api/targets", `{"registry":"a.com/x","namespace":"n"}`, true); code != 400 {
+		t.Fatal("应拒绝不合法的地址")
+	}
+
+	// 调整顺序：阿里云成为主目标，客户端拉取地址与布局随之变化
+	code, out = call(t, s, "POST", "/api/targets/order", `{"ids":["`+id+`","primary"]}`, true)
+	if code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	_, cfgOut := call(t, s, "GET", "/api/config", "", false)
+	if cfgOut["mirror"] != "registry.cn-hangzhou.aliyuncs.com/myorg" || cfgOut["layout"] != "flat" || len(cfgOut["targets"].([]any)) != 2 {
+		t.Fatalf("%v", cfgOut)
+	}
+	if code, _ := call(t, s, "POST", "/api/targets/order", `{"ids":["`+id+`"]}`, true); code != 400 {
+		t.Fatal("顺序列表不完整应拒绝")
+	}
+
+	// 配置文件含密码：只有服务用户可读；重启后保留
+	if st, _ := os.Stat(cfg.targetsFile()); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Fatalf("targets.json 权限 %v", st.Mode())
+	}
+	t.Setenv("REGISTRY", "ignored.example.com")
+	s2, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.targets.Get().Primary(); p.ID != id {
+		t.Fatalf("重启后应以保存的配置为准：%+v", p)
+	}
+
+	// 测试连接（未保存的配置）
+	reg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+	defer reg.Close()
+	code, out = call(t, s, "POST", "/api/targets/test", `{"type":"generic","registry":"`+strings.TrimPrefix(reg.URL, "http://")+`","namespace":"x","plain_http":true}`, true)
+	if code != 200 || out["ok"] != true {
+		t.Fatalf("%d %v", code, out)
+	}
+
+	// 删除
+	if code, _ := call(t, s, "DELETE", "/api/targets/"+id, "", true); code != 200 {
+		t.Fatal(code)
+	}
+	if code, _ := call(t, s, "DELETE", "/api/targets/"+id, "", true); code != 404 {
+		t.Fatal("重复删除应返回 404")
+	}
+}
+
+func TestNoTargets(t *testing.T) {
+	t.Setenv("ADMIN_TOKEN", "secret-token-123")
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("REGISTRY", "")
+	cfg, _ := LoadConfig("test")
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out := call(t, s, "GET", "/api/config", "", false)
+	if _, ok := out["mirror"]; ok || len(out["targets"].([]any)) != 0 {
+		t.Fatalf("没有目标仓库时不应返回拉取地址：%v", out)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/sreyun/docker-registry-mirrors/internal/registry"
+	"github.com/sreyun/docker-registry-mirrors/internal/targets"
 )
 
 // 由 GoReleaser 通过 -ldflags 注入
@@ -27,6 +28,7 @@ const (
 	envIndexURL  = "SWR_MIRROR_INDEX"
 	envServer    = "SWR_MIRROR_SERVER" // 私有化部署的同步服务地址，如 http://192.168.1.10:8080
 	envToken     = "SWR_MIRROR_TOKEN"  // 向私有化服务提交同步请求用的令牌
+	envLayout    = "SWR_MIRROR_LAYOUT" // flat：仓库名压平成一级（阿里云 / 腾讯云个人版）
 	envUser      = "SWR_MIRROR_USERNAME"
 	envPassword  = "SWR_MIRROR_PASSWORD"
 	issueBaseURL = "https://github.com/%s/issues/new"
@@ -116,7 +118,7 @@ func main() {
 		os.Args[1] = "version"
 	}
 	// 内部命令：供同步工作流使用，不在帮助中列出
-	if internal, ok := map[string]func([]string) error{"normalize": runNormalize, "swr": runSWR, "modelpack": runModelpack, "manifest-info": runManifestInfo}[os.Args[1]]; ok {
+	if internal, ok := map[string]func([]string) error{"normalize": runNormalize, "swr": runSWR, "modelpack": runModelpack, "manifest-info": runManifestInfo, "targets": runTargets}[os.Args[1]]; ok {
 		if err := internal(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "错误："+err.Error())
 			os.Exit(1)
@@ -143,6 +145,7 @@ func main() {
 type flags struct {
 	*flag.FlagSet
 	mirror string
+	layout string // 路径布局：nested（默认）或 flat
 	plain  bool   // 镜像仓库走 HTTP（--mirror http://…）
 	host   string // mirrorTarget 解析出的镜像仓库域名
 }
@@ -150,6 +153,7 @@ type flags struct {
 func newFlags(name, args, summary string) *flags {
 	f := &flags{FlagSet: flag.NewFlagSet(name, flag.ContinueOnError)}
 	f.StringVar(&f.mirror, "mirror", os.Getenv(envMirror), "镜像仓库：预置 huawei，或 <域名>/<命名空间>")
+	f.StringVar(&f.layout, "layout", os.Getenv(envLayout), "镜像仓库的路径布局：nested（默认）或 flat（阿里云 / 腾讯云个人版，仓库名压平成一级）")
 	f.Usage = func() {
 		fmt.Fprintf(os.Stderr, "%s\n\n用法：swr-mirror %s %s [选项]\n\n选项：\n", summary, name, args)
 		f.PrintDefaults()
@@ -186,6 +190,12 @@ func (f *flags) mirrorTarget() (host, namespace string, err error) {
 			return "", "", fmt.Errorf("无法从同步服务（%s）获取镜像仓库地址：%w", serverURL(), err)
 		}
 		m = cfg.Mirror
+		if f.layout == "" {
+			f.layout = cfg.Layout
+		}
+	}
+	if f.layout != "" && f.layout != targets.LayoutNested && f.layout != targets.LayoutFlat {
+		return "", "", fmt.Errorf("--layout 只能是 nested 或 flat")
 	}
 	if m == "" {
 		m = "huawei"
@@ -203,6 +213,14 @@ func (f *flags) mirrorTarget() (host, namespace string, err error) {
 	}
 	f.host = host
 	return host, namespace, nil
+}
+
+// repo 返回逻辑路径（如 docker.io/library/nginx）在镜像仓库中的完整仓库名：<命名空间>/<路径>，flat 布局时压平。
+func (f *flags) repo(ns, path string) string {
+	if f.layout == targets.LayoutFlat {
+		return ns + "/" + targets.Flat(path)
+	}
+	return ns + "/" + path
 }
 
 // client 返回访问 host 的客户端：镜像仓库本身按 --mirror 的协议与 SWR_MIRROR_USERNAME / PASSWORD 访问，

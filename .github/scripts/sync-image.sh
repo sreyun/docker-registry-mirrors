@@ -99,8 +99,9 @@ sync() {
   local ok=0 fail=0 multi=${MULTI_ARCH:-all} report=""
   tmp=$(mktemp -d) # 全局变量：EXIT trap 在函数返回后执行，读不到 local
   trap 'rm -rf "${tmp:-}"' EXIT
+  setup_targets # GitHub 版配置了多个目标仓库（SYNC_TARGETS）时登录并确定主目标
 
-  local img path target status info archs size digest model usage
+  local img path prepo trepo target status info archs size digest model usage
   while IFS= read -r img; do
     [ -n "$img" ] || continue
     if ! [[ $img =~ $REF_RE ]]; then # 纵深防御：prepare 已校验，这里再查一次
@@ -109,7 +110,10 @@ sync() {
     path=$img
     # TARGET_STRIP_HOST=true：目标路径去掉域名（KubeSphere 批量同步沿用的 ks/<路径> 布局）
     if [ "${TARGET_STRIP_HOST:-}" = true ]; then path=${img#*/}; fi
-    target="$REGISTRY/$NAMESPACE/$path"
+    # 主目标是 flat 布局（阿里云 / 腾讯云个人版）时仓库名压平成一级，标签不变
+    prepo=$(repo_of "$path")
+    trepo=$(target_repo "$prepo")
+    target="$REGISTRY/$NAMESPACE/$trepo${path#"$prepo"}"
     model=false; [[ $img == "$OLLAMA_HOST"/* ]] && model=true
     echo "::group::$img"
     if $model; then
@@ -144,7 +148,7 @@ sync() {
     fi
 
     local pub show_target
-    pub=$(publish_note "$(repo_of "$path")" 拉取)
+    pub=$(publish_note "$trepo" 拉取)
     show_target=$(show "$target")
     local extra
     extra=$(extra_copy "$target" "$path")
@@ -153,7 +157,7 @@ sync() {
       # Ollama 客户端无法直接从 SWR 拉取（换 token 时 SWR 不认它的签名），用脚本下载到本机模型目录
       usage="$(cat <<EOF
 \`\`\`sh
-curl -fsSL $TOOLS_URL/ollama-pull.sh | MIRROR=$MIRROR_ARG bash -s -- $m
+curl -fsSL $TOOLS_URL/ollama-pull.sh | MIRROR=$MIRROR_ARG ${LAYOUT_ENV}bash -s -- $m
 ollama run $m
 \`\`\`
 Ollama 作为 Linux 服务运行时，模型目录归 ollama 用户所有，请用 \`sudo -u ollama\` 执行上面的 bash 部分，或把目录作为第二个参数传入。

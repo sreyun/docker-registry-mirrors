@@ -81,14 +81,16 @@ sync() {
   local ok=0 fail=0 report=""
   tmp=$(mktemp -d) # 全局变量：EXIT trap 在函数返回后执行，读不到 local
   trap 'rm -rf "${tmp:-}"' EXIT
+  setup_targets # GitHub 版配置了多个目标仓库（SYNC_TARGETS）时登录并确定主目标
 
-  local u repo tag file target len digest size status m src
+  local u repo trepo tag file target len digest size status m src
   while IFS= read -r u; do
     [ -n "$u" ] || continue
     if ! [[ $u =~ $URL_RE ]]; then fail=$((fail + 1)); continue; fi # 纵深防御
     file=${BASH_REMATCH[4]}
     { read -r repo; read -r tag; } < <(map_url "$u")
-    target="$REGISTRY/$NAMESPACE/$repo:$tag"
+    trepo=$(target_repo "$repo") # 主目标中的仓库名（flat 布局时压平）
+    target="$REGISTRY/$NAMESPACE/$trepo:$tag"
     echo "::group::$u"
 
     # 已同步过同一个地址：直接复用（Release 附件一般不会变）
@@ -120,20 +122,20 @@ sync() {
     fi
 
     local pub show_target
-    pub=$(publish_note "$repo" 下载)
+    pub=$(publish_note "$trepo" 下载)
     show_target=$(show "$target")
     local extra manual
     extra=$(extra_copy "$target" "$repo:$tag")
     if is_swr; then # SWR：匿名 token 的地址固定
       manual="$(cat <<EOF
-T=\$(curl -fsS "https://$REGISTRY/swr/auth/v2/registry/auth/?service=$REGISTRY&scope=repository:$NAMESPACE/$repo:pull" | sed -E 's/.*"token":"([^"]+)".*/\\1/')
-curl -fL -H "Authorization: Bearer \$T" -o $file "https://$REGISTRY/v2/$NAMESPACE/$repo/blobs/$digest"
+T=\$(curl -fsS "https://$REGISTRY/swr/auth/v2/registry/auth/?service=$REGISTRY&scope=repository:$NAMESPACE/$trepo:pull" | sed -E 's/.*"token":"([^"]+)".*/\\1/')
+curl -fL -H "Authorization: Bearer \$T" -o $file "https://$REGISTRY/v2/$NAMESPACE/$trepo/blobs/$digest"
 # 或者：oras pull $target
 EOF
 )"
     else
       manual="oras pull $([ "$PUBLIC_PLAIN" = true ] && echo '--plain-http ')$show_target"
-      [ "$PUBLIC_PLAIN" = true ] && manual+=$'\n'"# 或者：curl -fL -o $file http://$PUB_REG/v2/$NAMESPACE/$repo/blobs/$digest（仓库需允许匿名拉取）"
+      [ "$PUBLIC_PLAIN" = true ] && manual+=$'\n'"# 或者：curl -fL -o $file http://$PUB_REG/v2/$NAMESPACE/$trepo/blobs/$digest（仓库需允许匿名拉取）"
     fi
     report+="$(cat <<EOF
 ### ✅ \`$file\`
@@ -143,7 +145,7 @@ sha256 \`${digest#sha256:}\`
 ${extra}
 
 \`\`\`sh
-curl -fsSL $TOOLS_URL/file-pull.sh | MIRROR=$MIRROR_ARG bash -s -- $u
+curl -fsSL $TOOLS_URL/file-pull.sh | MIRROR=$MIRROR_ARG ${LAYOUT_ENV}bash -s -- $u
 \`\`\`
 <details><summary>不用脚本：直接 curl / oras</summary>
 

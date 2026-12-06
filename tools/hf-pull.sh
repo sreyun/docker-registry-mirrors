@@ -7,7 +7,7 @@
 #
 # 模型需先同步（提 Sync Model issue，标题写 huggingface.co/<组织>/<模型>）。
 # 支持断点续传；已下载且 sha256 正确的文件会跳过。需要 curl 与 python3（或 python）。
-# 环境变量 MIRROR 默认 swr.cn-east-3.myhuaweicloud.com/sreyun。
+# 环境变量 MIRROR 默认 swr.cn-east-3.myhuaweicloud.com/sreyun（内网 HTTP 仓库写 http://…）；LAYOUT=flat 表示仓库名压平成一级。
 set -euo pipefail
 
 MIRROR=${MIRROR:-swr.cn-east-3.myhuaweicloud.com/sreyun}
@@ -36,7 +36,15 @@ scheme=https; case $MIRROR in http://*) scheme=http ;; esac
 MIRROR=${MIRROR#http://}; MIRROR=${MIRROR#https://}
 registry=${MIRROR%%/*}
 base="$scheme://$registry"
-repo="${MIRROR#*/}/models/huggingface.co/$(printf '%s' "$s" | tr 'A-Z' 'a-z')"
+# LAYOUT=flat：镜像仓库把多级路径压平成一级（阿里云 / 腾讯云个人版），规则与 swr-mirror 相同
+flat() {
+  [ "${LAYOUT:-nested}" = flat ] || { printf '%s' "$1"; return; }
+  local r
+  r=$(printf '%s' "$1" | tr '/:' '__')
+  if [ "${#r}" -gt 64 ]; then r="${r:0:47}-$(printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)"; fi
+  printf '%s' "$r"
+}
+repo="${MIRROR#*/}/$(flat "models/huggingface.co/$(printf '%s' "$s" | tr 'A-Z' 'a-z')")"
 accept='application/vnd.oci.image.manifest.v1+json'
 
 # 标准 Bearer challenge：按 WWW-Authenticate 匿名换 token（华为云 SWR、Harbor、阿里云 ACR 等）；无需认证的仓库不带 token

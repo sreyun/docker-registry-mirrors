@@ -35,6 +35,7 @@ const (
 type Server struct {
 	cfg     *Config
 	store   *Store
+	targets *targetStore
 	runner  *Runner
 	catalog *catalog
 	mux     *http.ServeMux
@@ -52,11 +53,15 @@ func New(cfg *Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	runner, err := NewRunner(cfg, store)
+	ts, err := openTargets(cfg.targetsFile())
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, store: store, runner: runner, catalog: &catalog{cfg: cfg, store: store}, mux: http.NewServeMux()}
+	runner, err := NewRunner(cfg, store, ts)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg, store: store, targets: ts, runner: runner, catalog: &catalog{cfg: cfg, store: store, targets: ts}, mux: http.NewServeMux()}
 	runner.OnDone = func(Job) { s.catalog.Invalidate() }
 	s.routes()
 	return s, nil
@@ -93,7 +98,12 @@ func (s *Server) Run(ctx context.Context) error {
 	srv := &http.Server{Addr: s.cfg.Listen, Handler: s.mux, ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Printf("swr-mirror serve %s 已启动：%s → %s/%s（%d 个并发任务）", s.cfg.Version, s.cfg.Listen, s.cfg.Registry, s.cfg.Namespace, s.cfg.Workers)
+	set := s.targets.Get()
+	if p, ok := set.Primary(); ok {
+		log.Printf("swr-mirror serve %s 已启动：%s → %s（共 %d 个目标仓库，%d 个并发任务）", s.cfg.Version, s.cfg.Listen, p.Label(), len(set.Enabled()), s.cfg.Workers)
+	} else {
+		log.Printf("swr-mirror serve %s 已启动：%s；还没有目标仓库，请在网页「目标仓库」页面添加", s.cfg.Version, s.cfg.Listen)
+	}
 	select {
 	case err := <-errc:
 		return err
@@ -115,6 +125,13 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/jobs/{id}/retry", s.write(s.handleRetry))
 	m.HandleFunc("POST /api/jobs/{id}/cancel", s.write(s.handleCancel))
 	m.HandleFunc("GET /api/index.json", s.read(s.handleIndex))
+	m.HandleFunc("GET /api/targets", s.write(s.handleListTargets))
+	m.HandleFunc("POST /api/targets", s.write(s.handleSaveTarget))
+	m.HandleFunc("PUT /api/targets/{id}", s.write(s.handleSaveTarget))
+	m.HandleFunc("DELETE /api/targets/{id}", s.write(s.handleDeleteTarget))
+	m.HandleFunc("POST /api/targets/{id}/test", s.write(s.handleTestTarget))
+	m.HandleFunc("POST /api/targets/test", s.write(s.handleTestTarget))
+	m.HandleFunc("POST /api/targets/order", s.write(s.handleOrderTargets))
 	m.HandleFunc("GET /tools/{name}", s.serveDir(s.cfg.ToolsDir, regexp.MustCompile(`^[a-z0-9-]+\.(sh|ps1)$`), "text/plain; charset=utf-8"))
 	m.HandleFunc("GET /dl/{name}", s.serveDir(s.cfg.DownloadsDir, regexp.MustCompile(`^swr-mirror-[a-z0-9-]+(\.exe)?$`), "application/octet-stream"))
 	sub, _ := fs.Sub(webFS, "web")
@@ -168,16 +185,19 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, map[string]any{
-		"mirror":     s.cfg.mirror(r.Host),
-		"registry":   s.cfg.publicRegistry(r.Host),
-		"namespace":  s.cfg.Namespace,
-		"plain_http": s.cfg.PublicPlain,
-		"version":    s.cfg.Version,
-		"read_auth":  s.cfg.ReadAuth,
-		"origin":     s.origin(r),
-		"downloads":  dl,
-	})
+	out := map[string]any{
+		"version":   s.cfg.Version,
+		"read_auth": s.cfg.ReadAuth,
+		"origin":    s.origin(r),
+		"downloads": dl,
+		"targets":   s.targetSummary(r.Host),
+	}
+	if p, ok := s.targets.Get().Primary(); ok { // 客户端从主目标拉取
+		host, plain := s.cfg.clientRegistry(p, r.Host)
+		out["mirror"], out["registry"], out["namespace"] = s.cfg.mirror(p, r.Host), host, p.Namespace
+		out["plain_http"], out["layout"] = plain, p.Layout
+	}
+	writeJSON(w, out)
 }
 
 // jobView 是 API 返回的任务：附带页面地址，详情接口另外附带结果（Markdown）。
@@ -234,7 +254,7 @@ func (s *Server) handleCreateJobs(w http.ResponseWriter, r *http.Request) {
 	var created []jobView
 	for _, kind := range order {
 		j := &Job{Kind: kind, Input: strings.Join(groups[kind], "\n"), MultiArch: multi,
-			Origin: s.origin(r), PublicReg: s.cfg.publicRegistry(r.Host), Requester: clientIP(r)}
+			Origin: s.origin(r), Requester: clientIP(r)}
 		if err := s.submit(j); err != nil {
 			writeErr(w, http.StatusServiceUnavailable, err.Error())
 			return
@@ -329,7 +349,7 @@ func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j := &Job{Kind: old.Kind, Input: old.Input, MultiArch: old.MultiArch,
-		Origin: s.origin(r), PublicReg: s.cfg.publicRegistry(r.Host), Requester: clientIP(r)}
+		Origin: s.origin(r), Requester: clientIP(r)}
 	if err := s.submit(j); err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -354,7 +374,11 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []IndexItem{}
 	}
-	writeJSON(w, map[string]any{"images": items, "source": source, "mirror": s.cfg.mirror(r.Host)})
+	out := map[string]any{"images": items, "source": source}
+	if p, ok := s.targets.Get().Primary(); ok {
+		out["mirror"], out["layout"] = s.cfg.mirror(p, r.Host), p.Layout
+	}
+	writeJSON(w, out)
 }
 
 func (s *Server) serveDir(dir string, allow *regexp.Regexp, ctype string) http.HandlerFunc {

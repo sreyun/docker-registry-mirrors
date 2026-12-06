@@ -17,6 +17,7 @@ import (
 
 type serverConfig struct {
 	Mirror  string `json:"mirror"` // [http://]<域名>/<命名空间>，客户端拉取用的地址
+	Layout  string `json:"layout"` // 主目标的路径布局
 	Version string `json:"version"`
 }
 

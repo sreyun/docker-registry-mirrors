@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/sreyun/docker-registry-mirrors/internal/names"
 	"github.com/sreyun/docker-registry-mirrors/internal/registry"
+	"github.com/sreyun/docker-registry-mirrors/internal/targets"
 )
 
 // IndexItem 与 GitHub 版的 images.json 格式一致，swr-mirror search 可以直接使用。
@@ -22,8 +24,9 @@ type IndexItem struct {
 }
 
 type catalog struct {
-	cfg   *Config
-	store *Store
+	cfg     *Config
+	store   *Store
+	targets *targetStore
 
 	mu      sync.Mutex
 	items   []IndexItem
@@ -48,21 +51,21 @@ func (c *catalog) Get(ctx context.Context) ([]IndexItem, string) {
 	}
 	items, err := c.fromRegistry(ctx)
 	c.source = "registry"
-	if err != nil {
+	if err != nil { // 不支持列目录（华为云 SWR 等）、flat 布局（无法还原原始路径）或还没有目标仓库
 		items, c.source = c.fromHistory(), "history"
 	}
 	c.items, c.expires = items, time.Now().Add(time.Minute)
 	return c.items, c.source
 }
 
-func (c *catalog) client() *registry.Client {
-	cl := registry.New(c.cfg.Registry)
+func (c *catalog) client(t targets.Target) *registry.Client {
+	cl := registry.New(t.Registry)
 	cl.UserAgent = "swr-mirror-server/" + c.cfg.Version
-	cl.Username, cl.Password = c.cfg.Username, c.cfg.Password
-	if c.cfg.PlainHTTP {
+	cl.Username, cl.Password = t.Credentials()
+	if t.PlainHTTP {
 		cl.Scheme = "http"
 	}
-	if c.cfg.Insecure {
+	if t.Insecure {
 		t := registry.Transport().(*http.Transport)
 		t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // 用户明确配置了自签名证书的内网仓库
 		cl.HTTP = &http.Client{Transport: t}
@@ -73,12 +76,19 @@ func (c *catalog) client() *registry.Client {
 func (c *catalog) fromRegistry(ctx context.Context) ([]IndexItem, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cl := c.client()
+	t, ok := c.targets.Get().Primary()
+	if !ok {
+		return nil, errors.New("没有目标仓库")
+	}
+	if t.Layout == targets.LayoutFlat {
+		return nil, errors.New("flat 布局无法还原原始路径")
+	}
+	cl := c.client(t)
 	repos, err := cl.Catalog(ctx, 50000)
 	if err != nil {
 		return nil, err
 	}
-	prefix := c.cfg.Namespace + "/"
+	prefix := t.Namespace + "/"
 	var (
 		items []IndexItem
 		mu    sync.Mutex

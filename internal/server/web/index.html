@@ -12,6 +12,7 @@
   <nav>
     <a href="#/" data-nav="home">同步</a>
     <a href="#/catalog" data-nav="catalog">已同步内容</a>
+    <a href="#/targets" data-nav="targets">目标仓库</a>
     <a href="#/client" data-nav="client">客户端</a>
   </nav>
   <div class="token">
@@ -37,7 +38,8 @@ https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"></textar
           <button type="submit">提交</button>
         </div>
       </form>
-      <p class="muted small">目标仓库：<code id="mirror"></code>。镜像、Ollama 模型、HuggingFace 模型、GitHub Release 文件按类别分别建任务；上游不存在时会给出纠正建议。</p>
+      <p class="muted small" id="target-line"></p>
+      <p class="muted small">镜像、Ollama 模型、HuggingFace 模型、GitHub Release 文件按类别分别建任务；上游不存在时会给出纠正建议。</p>
     </div>
 
     <div class="card">
@@ -76,6 +78,70 @@ https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"></textar
         <thead><tr><th>类型</th><th>来源</th><th>标签</th><th>获取</th></tr></thead>
         <tbody id="catalog"></tbody>
       </table>
+    </div>
+  </section>
+
+  <section id="view-targets" hidden>
+    <div class="card">
+      <div class="row">
+        <h2>目标仓库</h2><span class="grow"></span>
+        <span id="targets-msg" class="muted small"></span>
+        <button id="target-add">添加目标仓库</button>
+      </div>
+      <p class="muted small">按顺序同步：第一个启用的是<strong>主仓库</strong>（从海外拉取后推送到这里，客户端也从这里拉取），其余仓库从主仓库原样复制，摘要不变。</p>
+      <div class="table-wrap">
+      <table class="targets">
+        <thead><tr><th>顺序</th><th>名称</th><th>类型</th><th>仓库 / 命名空间</th><th>布局</th><th>客户端地址</th><th>操作</th></tr></thead>
+        <tbody id="targets"></tbody>
+      </table>
+      </div>
+      <div id="target-test" class="checks"></div>
+    </div>
+
+    <div class="card" id="target-form-card" hidden>
+      <h2 id="target-form-title">添加目标仓库</h2>
+      <form id="target-form" autocomplete="off">
+        <div class="grid">
+          <label>类型
+            <select name="type" id="tf-type">
+              <option value="huawei">华为云 SWR</option>
+              <option value="aliyun">阿里云 ACR</option>
+              <option value="tencent">腾讯云 TCR</option>
+              <option value="harbor">Harbor</option>
+              <option value="generic">通用仓库（registry:2 等）</option>
+            </select>
+          </label>
+          <label>名称<input name="name" placeholder="如：阿里云杭州"></label>
+          <label>仓库地址<input name="registry" id="tf-registry" required></label>
+          <label>命名空间 / 项目<input name="namespace" required placeholder="如：myorg"></label>
+          <label class="cred">用户名<input name="username" autocomplete="off"></label>
+          <label class="cred">密码<input name="password" type="password" autocomplete="new-password" id="tf-password"></label>
+          <label class="hw">AK<input name="ak" autocomplete="off"></label>
+          <label class="hw">SK<input name="sk" type="password" autocomplete="new-password" id="tf-sk"></label>
+          <label>路径布局
+            <select name="layout" id="tf-layout">
+              <option value="nested">nested：保留多级路径</option>
+              <option value="flat">flat：压平成一级（个人版）</option>
+            </select>
+          </label>
+          <label>客户端地址（可选）<input name="public_registry" placeholder="如 https://hub.example.com，留空同仓库地址"></label>
+        </div>
+        <div class="row checks-row">
+          <label><input type="checkbox" name="plain_http"> 使用 HTTP</label>
+          <label><input type="checkbox" name="insecure"> 自签名证书</label>
+          <label id="tf-public-label"><input type="checkbox" name="public" checked> <span id="tf-public-text">同步后设为公开</span></label>
+          <label><input type="checkbox" name="disabled"> 停用</label>
+        </div>
+        <p id="tf-hint" class="muted small"></p>
+        <div class="row">
+          <span class="grow"></span>
+          <span id="tf-msg" class="muted small"></span>
+          <button type="button" class="secondary" id="tf-test">测试连接</button>
+          <button type="button" class="secondary" id="tf-cancel">取消</button>
+          <button type="submit">保存</button>
+        </div>
+        <div id="tf-checks" class="checks"></div>
+      </form>
     </div>
   </section>
 

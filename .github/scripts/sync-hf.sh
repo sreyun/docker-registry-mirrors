@@ -72,14 +72,16 @@ sync() {
   local ok=0 fail=0 report=""
   tmp=$(mktemp -d) # 全局变量：EXIT trap 在函数返回后执行，读不到 local
   trap 'rm -rf "${tmp:-}"' EXIT
+  setup_targets # GitHub 版配置了多个目标仓库（SYNC_TARGETS）时登录并确定主目标
 
-  local m name rev repo R commit kind path size sha got total nfiles reused status err short existing upgrade
+  local m name rev repo trepo R commit kind path size sha got total nfiles reused status err short existing upgrade
   while IFS= read -r m; do
     [ -n "$m" ] || continue
     valid "$m" || { fail=$((fail + 1)); continue; } # 纵深防御
     name=${m%@*} rev=${m#*@}
     repo="models/huggingface.co/$(printf '%s' "$name" | tr 'A-Z' 'a-z')"
-    R="$REGISTRY/$NAMESPACE/$repo"
+    trepo=$(target_repo "$repo") # 主目标中的仓库名（flat 布局时压平）
+    R="$REGISTRY/$NAMESPACE/$trepo"
     echo "::group::$name@$rev"
 
     # 文件列表、大小上限、受限模型判断由 swr-mirror（internal/hfsource）完成
@@ -148,12 +150,11 @@ sync() {
     # 分支名标签指向本次提交；提交 sha 标签不可变，可用于固定版本
     [ "$rev" = "$commit" ] || oras tag "${ORAS_T[@]}" "$R:$commit" "$rev" > /dev/null 2>&1 || true
     local pub
-    pub=$(publish_note "$repo" 下载)
-    local extra=""
-    if [ -n "${EXTRA_REGISTRY:-}" ]; then # 额外目标：提交 sha 与分支名两个标签都复制（第二次只传清单）
-      extra=$(extra_copy "$R:$commit" "$repo:$commit")
-      [ "$rev" = "$commit" ] || extra_copy "$R:$commit" "$repo:$rev" > /dev/null || true
-    fi
+    pub=$(publish_note "$trepo" 下载)
+    # 其他目标仓库：提交 sha 与分支名两个标签都复制（第二次只传清单）
+    local extra
+    extra=$(extra_copy "$R:$commit" "$repo:$commit")
+    [ "$rev" = "$commit" ] || extra_copy "$R:$commit" "$repo:$rev" > /dev/null || true
     short=${name#*/}
     local arg=$name; [ "$rev" = main ] || arg="$name@$rev"
     report+="$(cat <<EOF
@@ -163,7 +164,7 @@ ${extra}
 
 \`\`\`sh
 # 下载到 ./$short（断点续传、逐个校验 sha256）
-curl -fsSL $TOOLS_URL/hf-pull.sh | MIRROR=$MIRROR_ARG bash -s -- $arg
+curl -fsSL $TOOLS_URL/hf-pull.sh | MIRROR=$MIRROR_ARG ${LAYOUT_ENV}bash -s -- $arg
 
 # vLLM 本机运行
 vllm serve ./$short --served-model-name $name

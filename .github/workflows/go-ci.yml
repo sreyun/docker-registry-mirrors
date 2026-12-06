@@ -67,28 +67,36 @@ jobs:
           swr-mirror file https://github.com/derailed/k9s/releases/download/v0.32.5/checksums.sha256 -o k9s.sha256
           test -s k9s.sha256
 
-      - name: 额外同步目标（本地 registry）
+      - name: 多个目标仓库（本地 registry）
         run: |
           bash .github/scripts/install-tools.sh
           docker run -d -p 5000:5000 --name registry registry:2
           for i in $(seq 30); do curl -fs http://localhost:5000/v2/ >/dev/null && break; sleep 1; done
-          export EXTRA_REGISTRY=localhost:5000 EXTRA_NAMESPACE=mirror EXTRA_PLAIN_HTTP=true
-          # 多架构镜像：两种布局都要保持摘要不变
           src=swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/busybox:1.37
           want=$(oras manifest fetch --descriptor "$src" | jq -r .digest)
-          for layout in nested flat; do
-            out=$(EXTRA_LAYOUT=$layout bash .github/scripts/extra-target.sh "$src" docker.io/library/busybox 1.37)
-            got=$(oras manifest fetch --plain-http --descriptor "$out" | jq -r .digest)
-            echo "$layout: $out $got"
+          # 主目标是公共 SWR（这里只读取），另外两个目标是同一个本地仓库的两种路径布局
+          export SYNC_TARGETS='[{"id":"src","registry":"swr.cn-east-3.myhuaweicloud.com","namespace":"sreyun"},
+            {"name":"多级","registry":"http://localhost:5000","namespace":"mirror"},
+            {"name":"压平","registry":"http://localhost:5000","namespace":"flat","layout":"flat"}]'
+          swr-mirror targets list
+          # 多架构镜像：两种布局都要保持摘要不变
+          swr-mirror targets copy "$src" docker.io/library/busybox 1.37 | tee out.txt
+          for ref in localhost:5000/mirror/docker.io/library/busybox:1.37 localhost:5000/flat/docker.io_library_busybox:1.37; do
+            got=$(oras manifest fetch --plain-http --descriptor "$ref" | jq -r .digest)
+            echo "$ref $got"
             [ "$got" = "$want" ] || { echo "摘要不一致：$got != $want"; exit 1; }
           done
           # 文件制品
           fsrc=swr.cn-east-3.myhuaweicloud.com/sreyun/files/github.com/jqlang/jq:jq-1.8.2__jq-linux-amd64
-          out=$(bash .github/scripts/extra-target.sh "$fsrc" files/github.com/jqlang/jq jq-1.8.2__jq-linux-amd64)
-          oras manifest fetch --plain-http "$out" | jq -e '.layers[0].annotations["org.opencontainers.image.title"] == "jq-linux-amd64"'
-          # 未配置时什么也不做；不合法的路径被拒绝
-          EXTRA_REGISTRY= bash .github/scripts/extra-target.sh "$src" docker.io/library/busybox 1.37
-          if bash .github/scripts/extra-target.sh "$src" 'x/$(id)' 1; then exit 1; fi
+          swr-mirror targets copy "$fsrc" files/github.com/jqlang/jq jq-1.8.2__jq-linux-amd64
+          oras manifest fetch --plain-http localhost:5000/flat/files_github.com_jqlang_jq:jq-1.8.2__jq-linux-amd64 |
+            jq -e '.layers[0].annotations["org.opencontainers.image.title"] == "jq-linux-amd64"'
+          # 不合法的路径被拒绝；只有一个目标时什么也不做
+          swr-mirror targets copy "$src" 'x/$(id)' 1 | grep -q '复制失败'
+          [ -z "$(SYNC_TARGETS='[{"registry":"a.example.com","namespace":"x"}]' swr-mirror targets copy "$src" docker.io/library/busybox 1.37)" ]
+          # 兼容旧的 EXTRA_* 变量
+          env -u SYNC_TARGETS REGISTRY=swr.cn-east-3.myhuaweicloud.com NAMESPACE=sreyun EXTRA_REGISTRY=localhost:5000 EXTRA_NAMESPACE=legacy EXTRA_PLAIN_HTTP=true swr-mirror targets copy "$src" docker.io/library/busybox 1.37
+          oras manifest fetch --plain-http --descriptor localhost:5000/legacy/docker.io/library/busybox:1.37 | jq -e ".digest == \"$want\""
 
       - name: ModelPack 互通性（modctl）
         run: |

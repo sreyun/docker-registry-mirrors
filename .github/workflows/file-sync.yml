@@ -62,6 +62,7 @@ jobs:
         if: steps.prep.outputs.allowed == 'true'
         env:
           AK: ${{ secrets.HW_ACCESS_KEY }}
+          SYNC_TARGETS: ${{ secrets.SYNC_TARGETS }} # 配置了多个目标仓库时跳过这一步，由同步脚本登录
           SK: ${{ secrets.HW_SECRET_KEY }}
           REGISTRY: ${{ vars.REGISTRY }}
         run: bash .github/scripts/swr-login.sh "$REGISTRY"
@@ -80,6 +81,8 @@ jobs:
           EXTRA_LAYOUT: ${{ vars.EXTRA_LAYOUT }}
           EXTRA_USERNAME: ${{ secrets.EXTRA_USERNAME }}
           EXTRA_PASSWORD: ${{ secrets.EXTRA_PASSWORD }}
+          # 可选：多个目标仓库（JSON，见 README），设置后取代 REGISTRY / NAMESPACE 与 EXTRA_*
+          SYNC_TARGETS: ${{ secrets.SYNC_TARGETS }}
         run: bash .github/scripts/sync-file.sh sync
 
       - name: 失败处理

@@ -3,8 +3,6 @@ package server
 import (
 	"bufio"
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sreyun/docker-registry-mirrors/internal/targets"
 )
 
 // 各类任务对应的同步脚本与环境变量（与 GitHub 工作流相同的约定）
@@ -34,71 +34,46 @@ var kinds = map[string]kindSpec{
 
 // Runner 按顺序执行排队的任务（WORKERS 个并发）。
 type Runner struct {
-	cfg   *Config
-	store *Store
-	queue chan int
+	cfg     *Config
+	store   *Store
+	targets *targetStore
+	queue   chan int
 
-	authDir string // DOCKER_CONFIG：skopeo / oras 登录目标仓库的凭据
+	authDir string // DOCKER_CONFIG：skopeo / oras 登录各目标仓库的凭据
 	regConf string // containers registries.conf：内网仓库允许 HTTP、Docker Hub 镜像源
 
 	mu       sync.Mutex
 	cancels  map[int]context.CancelFunc
 	canceled map[int]bool
+	prepMu   sync.Mutex      // 准备目标仓库（写凭据、registries.conf）时互斥
+	harborOK map[string]bool // 已确认存在的 Harbor 项目
 	OnDone   func(Job)
 }
 
-func NewRunner(cfg *Config, store *Store) (*Runner, error) {
+func NewRunner(cfg *Config, store *Store, ts *targetStore) (*Runner, error) {
 	r := &Runner{
 		cfg:      cfg,
 		store:    store,
+		targets:  ts,
 		queue:    make(chan int, 4096),
 		authDir:  filepath.Join(cfg.DataDir, "auth"),
 		regConf:  filepath.Join(cfg.DataDir, "config", "containers", "registries.conf"),
 		cancels:  map[int]context.CancelFunc{},
 		canceled: map[int]bool{},
+		harborOK: map[string]bool{},
 	}
-	if err := r.writeAuth(); err != nil {
-		return nil, fmt.Errorf("写入仓库凭据失败：%w", err)
+	for _, d := range []string{filepath.Join(cfg.DataDir, "tmp"), filepath.Join(cfg.DataDir, "run")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return nil, err
+		}
 	}
-	if err := r.writeRegistriesConf(); err != nil {
-		return nil, fmt.Errorf("写入 registries.conf 失败：%w", err)
+	if err := os.MkdirAll(r.authDir, 0o700); err != nil {
+		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Join(cfg.DataDir, "tmp"), 0o755); err != nil {
+	if err := r.writeRegistriesConf(ts.Get()); err != nil {
 		return nil, err
 	}
 	return r, nil
-}
-
-// writeAuth 生成 docker 格式的 config.json（skopeo 通过 REGISTRY_AUTH_FILE、oras 通过 DOCKER_CONFIG 读取），
-// 每次启动重写，修改 .env 中的凭据后重启即可生效。
-func (r *Runner) writeAuth() error {
-	if err := os.MkdirAll(r.authDir, 0o700); err != nil {
-		return err
-	}
-	auths := map[string]any{}
-	if r.cfg.Username != "" {
-		auths[r.cfg.Registry] = map[string]string{"auth": base64.StdEncoding.EncodeToString([]byte(r.cfg.Username + ":" + r.cfg.Password))}
-	}
-	b, _ := json.MarshalIndent(map[string]any{"auths": auths}, "", "  ")
-	return os.WriteFile(filepath.Join(r.authDir, "config.json"), b, 0o600)
-}
-
-func (r *Runner) writeRegistriesConf() error {
-	if err := os.MkdirAll(filepath.Dir(r.regConf), 0o755); err != nil {
-		return err
-	}
-	var b strings.Builder
-	b.WriteString("# 由 swr-mirror serve 生成，每次启动重写\nunqualified-search-registries = [\"docker.io\"]\n")
-	if r.cfg.PlainHTTP || r.cfg.Insecure {
-		fmt.Fprintf(&b, "\n[[registry]]\nlocation = %q\ninsecure = true\n", r.cfg.Registry)
-	}
-	if m := strings.TrimSuffix(trimScheme(os.Getenv("DOCKERHUB_MIRROR")), "/"); m != "" {
-		if !hostRE.MatchString(strings.SplitN(m, "/", 2)[0]) {
-			return fmt.Errorf("DOCKERHUB_MIRROR 不合法：%q", m)
-		}
-		fmt.Fprintf(&b, "\n[[registry]]\nprefix = \"docker.io\"\nlocation = \"docker.io\"\n\n[[registry.mirror]]\nlocation = %q\n", m)
-	}
-	return os.WriteFile(r.regConf, []byte(b.String()), 0o644)
 }
 
 // Start 启动 worker，并把服务重启前未完成的任务重新排队。
@@ -223,7 +198,31 @@ func (r *Runner) run(ctx context.Context, id int) {
 // execute 依次运行 prepare（校验、上游检查）与 sync，返回最终状态与实际同步的条目。
 func (r *Runner) execute(ctx context.Context, j *Job, spec kindSpec, dir string, logw io.Writer) (string, []string) {
 	script := filepath.Join(r.cfg.ScriptsDir, spec.script)
-	env := r.env(j, dir)
+	// 目标仓库以任务开始时的配置为准：登录、准备 Harbor 项目，并写出本次任务用的配置快照
+	set := r.targets.Get()
+	primary, ok := set.Primary()
+	if !ok {
+		r.note(dir, "还没有配置目标仓库：请在网页「目标仓库」页面添加后重新同步。")
+		return StatusFailed, nil
+	}
+	r.prepareTargets(ctx, set, logw)
+	// 快照里补上推算出的客户端地址（compose 内部服务名 → 浏览器访问的主机名），结果里给出的拉取地址才可用
+	for i := range set.Targets {
+		t := &set.Targets[i]
+		if t.PublicRegistry != "" {
+			continue
+		}
+		if host, plain := r.cfg.clientRegistry(*t, hostOf(j.Origin)); host != t.Registry {
+			t.PublicRegistry = map[bool]string{true: "http://", false: "https://"}[plain] + host
+		}
+	}
+	snap := filepath.Join(r.cfg.DataDir, "run", fmt.Sprintf("targets-%d.json", j.ID))
+	if err := set.Save(snap); err != nil {
+		r.note(dir, "写入目标仓库配置失败："+err.Error())
+		return StatusFailed, nil
+	}
+	defer os.Remove(snap)
+	env := r.env(j, dir, primary, snap)
 	if err := r.script(ctx, script, "prepare", append(env, spec.inputVar+"="+j.Input), dir, logw); err != nil {
 		r.note(dir, "校验阶段出错："+err.Error()+"，详见运行日志。")
 		return StatusFailed, nil
@@ -291,12 +290,12 @@ func (r *Runner) script(ctx context.Context, script, arg string, env []string, d
 var hiddenEnv = map[string]bool{"ADMIN_TOKEN": true, "REGISTRY_USERNAME": true, "REGISTRY_PASSWORD": true}
 
 // env 组装同步脚本的环境变量：沿用 GitHub 工作流的变量名，脚本无需区分运行环境。
-func (r *Runner) env(j *Job, dir string) []string {
+func (r *Runner) env(j *Job, dir string, primary targets.Target, snap string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		ku := strings.ToUpper(k)
-		if hiddenEnv[ku] || ku == "NO_PROXY" || strings.HasPrefix(ku, "GITHUB_") || strings.HasPrefix(ku, "INPUT_") {
+		if hiddenEnv[ku] || ku == "NO_PROXY" || strings.HasPrefix(ku, "GITHUB_") || strings.HasPrefix(ku, "INPUT_") || targetEnv(ku) {
 			continue
 		}
 		env = append(env, kv)
@@ -307,7 +306,9 @@ func (r *Runner) env(j *Job, dir string) []string {
 			env = append(env, strings.ToLower(k)+"="+v)
 		}
 	}
-	noProxy := joinList(os.Getenv("NO_PROXY"), os.Getenv("no_proxy"), hostOnly(r.cfg.Registry), "localhost", "127.0.0.1")
+	// 内网目标仓库不走代理
+	noProxy := joinList(os.Getenv("NO_PROXY"), os.Getenv("no_proxy"), r.targetHosts(), "localhost", "127.0.0.1")
+	pubHost, pubPlain := r.cfg.clientRegistry(primary, hostOf(j.Origin))
 	multi := "all"
 	if !j.MultiArch {
 		multi = "system"
@@ -320,12 +321,17 @@ func (r *Runner) env(j *Job, dir string) []string {
 		"GITHUB_STEP_SUMMARY="+filepath.Join(dir, "report.md"),
 		"JOB_URL="+fmt.Sprintf("%s/#/jobs/%d", origin, j.ID),
 		"TOOLS_URL="+origin+"/tools",
-		"REGISTRY="+r.cfg.Registry,
-		"NAMESPACE="+r.cfg.Namespace,
-		"PUBLIC_REGISTRY="+j.PublicReg,
-		"REGISTRY_PLAIN_HTTP="+boolStr(r.cfg.PlainHTTP),
-		"PUBLIC_PLAIN_HTTP="+boolStr(r.cfg.PublicPlain),
-		"REGISTRY_INSECURE="+boolStr(r.cfg.Insecure),
+		// 主目标；其他目标由 swr-mirror targets copy 读取配置快照（凭据已写入 DOCKER_CONFIG）
+		"REGISTRY="+primary.Registry,
+		"NAMESPACE="+primary.Namespace,
+		"TARGET_TYPE="+primary.Type,
+		"TARGET_LAYOUT="+primary.Layout,
+		"REGISTRY_PLAIN_HTTP="+boolStr(primary.PlainHTTP),
+		"REGISTRY_INSECURE="+boolStr(primary.Insecure),
+		"PUBLIC_REGISTRY="+pubHost,
+		"PUBLIC_PLAIN_HTTP="+boolStr(pubPlain),
+		"SYNC_TARGETS_FILE="+snap,
+		"SYNC_TARGETS_READY=true",
 		"DOCKER_CONFIG="+r.authDir,
 		"REGISTRY_AUTH_FILE="+filepath.Join(r.authDir, "config.json"),
 		"CONTAINERS_REGISTRIES_CONF="+r.regConf,

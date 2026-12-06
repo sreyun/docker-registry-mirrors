@@ -39,7 +39,7 @@ RUN set -eux; \
 
 COPY --from=build /out/swr-mirror /usr/local/bin/swr-mirror
 COPY --from=build /out/dl /opt/swr-mirror/dl
-COPY .github/scripts/common.sh .github/scripts/sync-image.sh .github/scripts/sync-file.sh .github/scripts/sync-hf.sh .github/scripts/extra-target.sh /opt/swr-mirror/scripts/
+COPY .github/scripts/common.sh .github/scripts/sync-image.sh .github/scripts/sync-file.sh .github/scripts/sync-hf.sh /opt/swr-mirror/scripts/
 COPY tools/ollama-pull.sh tools/file-pull.sh tools/hf-pull.sh tools/install.sh tools/install.ps1 /opt/swr-mirror/tools/
 
 ENV DATA_DIR=/data \

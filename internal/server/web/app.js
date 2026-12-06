@@ -91,7 +91,7 @@ function markdown(src) {
 
 // ---------- 页面 ----------
 function show(view) {
-  for (const v of ["home", "job", "catalog", "client"]) $("view-" + v).hidden = v !== view;
+  for (const v of ["home", "job", "catalog", "targets", "client"]) $("view-" + v).hidden = v !== view;
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === (view === "job" ? "home" : view)));
 }
 
@@ -243,6 +243,7 @@ async function route() {
   if ((m = h.match(/^\/jobs\/(\d+)$/))) return job(+m[1]);
   if (h === "/catalog") return catalogView();
   if (h === "/client") return clientView();
+  if (h === "/targets") return targetsView();
   return home();
 }
 
@@ -273,5 +274,179 @@ window.addEventListener("hashchange", route);
 api("/api/config").then((c) => {
   config = c;
   $("version").textContent = c.version;
-  $("mirror").textContent = c.mirror;
+  renderTargetLine();
 }).catch(() => {}).finally(route);
+
+// ---------- 目标仓库 ----------
+const TYPE = { huawei: "华为云 SWR", aliyun: "阿里云 ACR", tencent: "腾讯云 TCR", harbor: "Harbor", generic: "通用仓库" };
+const TYPE_INFO = {
+  huawei: { placeholder: "swr.cn-east-3.myhuaweicloud.com", layout: "nested", publicText: "同步后设为公开（需要 AK/SK）",
+    hint: "可以只填 AK/SK：登录密码由 AK/SK 自动计算，并用于把同步的仓库设为公开。命名空间即 SWR 组织，需先在控制台创建。" },
+  aliyun: { placeholder: "registry.cn-hangzhou.aliyuncs.com", layout: "flat",
+    hint: "用户名是阿里云账号全名，密码是在 ACR 控制台设置的固定密码。个人版不支持多级仓库名，请用 flat；在命名空间设置中开启「自动创建仓库」，并把默认仓库类型设为公开（否则拉取需要登录）。企业版可以改用 nested。" },
+  tencent: { placeholder: "ccr.ccs.tencentyun.com", layout: "flat",
+    hint: "个人版地址为 ccr.ccs.tencentyun.com，用户名是腾讯云账号 ID；命名空间需先在控制台创建。个人版不支持多级仓库名，请用 flat；企业版（*.tencentcloudcr.com）可以改用 nested。" },
+  harbor: { placeholder: "harbor.example.com", layout: "nested", publicText: "自动创建的项目设为公开",
+    hint: "命名空间填 Harbor 项目名。项目不存在时会自动创建（需要创建项目的权限；robot 账号请先在 Harbor 中建好项目）。" },
+  generic: { placeholder: "registry:5000 或 192.168.1.10:5000", layout: "nested",
+    hint: "registry:2 等标准 OCI 仓库。compose 内部的服务名（如 registry:5000）会按浏览器访问的地址推算客户端地址。" },
+};
+let targetList = [];
+let editing = null; // 正在编辑的目标 ID；null 表示新增
+
+function renderTargetLine() {
+  const ts = config.targets || [];
+  const el = $("target-line");
+  if (!ts.length) {
+    el.innerHTML = `<span class="bad">还没有配置目标仓库</span>，请先到 <a href="#/targets">目标仓库</a> 页面添加。`;
+    return;
+  }
+  const p = ts.find((t) => t.primary) || ts[0];
+  el.innerHTML = `主仓库：<code>${esc(p.mirror)}</code>（${esc(p.name)}）` +
+    (ts.length > 1 ? `，同时复制到：${ts.filter((t) => !t.primary).map((t) => esc(t.name)).join("、")}` : "") +
+    ` · <a href="#/targets">管理</a>`;
+}
+
+function checksHTML(checks) {
+  return (checks || []).map((c) => {
+    const cls = c.ok ? "ok" : c.warn ? "warn" : "bad";
+    const mark = c.ok ? "✓" : c.warn ? "!" : "✗";
+    return `<div class="${cls}">${mark} ${esc(c.name)}：${esc(c.detail)}</div>`;
+  }).join("");
+}
+
+async function loadTargets() {
+  try {
+    const data = await api("/api/targets");
+    targetList = data.targets || [];
+    $("targets-msg").textContent = "";
+  } catch (e) {
+    targetList = [];
+    $("targets-msg").textContent = e.message + (token() ? "" : "（请先在右上角填写管理令牌）");
+  }
+  const tb = $("targets");
+  tb.innerHTML = "";
+  targetList.forEach((t, i) => {
+    const tr = document.createElement("tr");
+    if (t.disabled) tr.className = "off";
+    tr.innerHTML =
+      `<td><button class="secondary copy" data-act="up" ${i === 0 ? "disabled" : ""}>↑</button><button class="secondary copy" data-act="down" ${i === targetList.length - 1 ? "disabled" : ""}>↓</button></td>` +
+      `<td>${esc(t.name)} ${t.primary ? '<span class="badge primary">主仓库</span>' : ""}${t.disabled ? ' <span class="badge s-canceled">已停用</span>' : ""}</td>` +
+      `<td>${esc(TYPE[t.type] || t.type)}</td>` +
+      `<td><code>${esc(t.registry)}/${esc(t.namespace)}</code>${t.plain_http ? ' <span class="muted small">HTTP</span>' : ""}</td>` +
+      `<td>${esc(t.layout)}</td>` +
+      `<td><code>${esc(t.mirror)}</code></td>` +
+      `<td class="ops"><button class="secondary" data-act="test">测试</button><button class="secondary" data-act="edit">编辑</button><button class="secondary" data-act="del">删除</button></td>`;
+    tr.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => targetAction(b.dataset.act, i)));
+    tb.appendChild(tr);
+  });
+  if (!targetList.length) tb.innerHTML = `<tr><td colspan="7" class="muted">还没有目标仓库</td></tr>`;
+}
+
+async function targetAction(act, i) {
+  const t = targetList[i];
+  try {
+    if (act === "up" || act === "down") {
+      const ids = targetList.map((x) => x.id);
+      const j = act === "up" ? i - 1 : i + 1;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      await api("/api/targets/order", { method: "POST", body: JSON.stringify({ ids }) });
+      await refreshConfig();
+      return loadTargets();
+    }
+    if (act === "test") {
+      $("target-test").innerHTML = `<div class="muted">正在测试 ${esc(t.name)}……</div>`;
+      const r = await api(`/api/targets/${encodeURIComponent(t.id)}/test`, { method: "POST" });
+      $("target-test").innerHTML = `<div><strong>${esc(t.name)}</strong>：${r.ok ? '<span class="ok">连接正常</span>' : '<span class="bad">有问题</span>'}</div>` + checksHTML(r.checks);
+      return;
+    }
+    if (act === "edit") return openTargetForm(t);
+    if (act === "del") {
+      if (!confirm(`删除目标仓库「${t.name}」？已同步到该仓库的内容不会被删除。`)) return;
+      await api(`/api/targets/${encodeURIComponent(t.id)}`, { method: "DELETE" });
+      await refreshConfig();
+      return loadTargets();
+    }
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+function applyTypeDefaults(type, keepLayout) {
+  const info = TYPE_INFO[type] || TYPE_INFO.generic;
+  $("tf-registry").placeholder = info.placeholder;
+  if (!keepLayout) $("tf-layout").value = info.layout;
+  $("tf-hint").textContent = info.hint;
+  document.querySelectorAll("#target-form .hw").forEach((el) => (el.hidden = type !== "huawei"));
+  $("tf-public-label").hidden = !info.publicText;
+  if (info.publicText) $("tf-public-text").textContent = info.publicText;
+}
+
+function openTargetForm(t) {
+  editing = t ? t.id : null;
+  const f = $("target-form");
+  f.reset();
+  $("tf-checks").innerHTML = "";
+  $("tf-msg").textContent = "";
+  $("target-form-title").textContent = t ? `编辑：${t.name}` : "添加目标仓库";
+  const v = t || { type: "aliyun", public: true };
+  for (const el of f.elements) {
+    if (!el.name) continue;
+    if (el.type === "checkbox") el.checked = !!v[el.name];
+    else if (el.type !== "password") el.value = v[el.name] ?? "";
+  }
+  if (!t) f.elements.public.checked = true;
+  $("tf-password").placeholder = t && t.has_password ? "已保存，留空不修改" : "";
+  $("tf-sk").placeholder = t && t.has_sk ? "已保存，留空不修改" : "";
+  applyTypeDefaults(v.type, !!t);
+  $("target-form-card").hidden = false;
+  $("target-form-card").scrollIntoView({ behavior: "smooth" });
+}
+
+function formTarget() {
+  const f = $("target-form");
+  const t = {};
+  for (const el of f.elements) {
+    if (!el.name) continue;
+    t[el.name] = el.type === "checkbox" ? el.checked : el.value.trim();
+  }
+  if (t.type !== "huawei") { t.ak = ""; t.sk = ""; }
+  if (editing) t.id = editing;
+  return t;
+}
+
+async function targetsView() {
+  show("targets");
+  $("target-test").innerHTML = "";
+  await loadTargets();
+}
+
+async function refreshConfig() {
+  try { config = await api("/api/config"); renderTargetLine(); } catch (e) { /* 忽略 */ }
+}
+
+$("target-add").addEventListener("click", () => openTargetForm(null));
+$("tf-cancel").addEventListener("click", () => { $("target-form-card").hidden = true; });
+$("tf-type").addEventListener("change", (e) => applyTypeDefaults(e.target.value, false));
+$("tf-test").addEventListener("click", async () => {
+  $("tf-checks").innerHTML = '<div class="muted">正在测试……</div>';
+  try {
+    const r = await api("/api/targets/test", { method: "POST", body: JSON.stringify(formTarget()) });
+    $("tf-checks").innerHTML = checksHTML(r.checks);
+  } catch (e) {
+    $("tf-checks").innerHTML = `<div class="bad">✗ ${esc(e.message)}</div>`;
+  }
+});
+$("target-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const t = formTarget();
+  $("tf-msg").textContent = "保存中……";
+  try {
+    await api(editing ? `/api/targets/${encodeURIComponent(editing)}` : "/api/targets", { method: editing ? "PUT" : "POST", body: JSON.stringify(t) });
+    $("target-form-card").hidden = true;
+    await refreshConfig();
+    await loadTargets();
+  } catch (err) {
+    $("tf-msg").textContent = err.message;
+  }
+});

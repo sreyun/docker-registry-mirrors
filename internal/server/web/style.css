@@ -11,6 +11,10 @@
 body { margin: 0; background: var(--bg); color: var(--fg); }
 header { display: flex; align-items: center; gap: 24px; padding: 10px 24px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
 header nav { display: flex; gap: 4px; }
+header .brand, header nav a, th { white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+table.targets td:nth-child(1), table.targets td:nth-child(3), table.targets td:nth-child(5), td.ops { white-space: nowrap; }
+table.targets td:nth-child(4) code, table.targets td:nth-child(6) code { word-break: break-all; }
 header nav a { color: var(--fg); text-decoration: none; padding: 6px 12px; border-radius: 6px; }
 header nav a.active { background: var(--code); font-weight: 600; }
 .token { margin-left: auto; }
@@ -53,6 +57,17 @@ a { color: var(--accent); }
 .copy { font-size: 12px; padding: 2px 8px; }
 td.cmd code { word-break: break-all; }
 .tags code { margin-right: 4px; display: inline-block; margin-bottom: 2px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 16px; margin-bottom: 10px; }
+.grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.grid input, .grid select { width: 100%; font: inherit; font-size: 13px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.checks-row { margin: 4px 0 8px; font-size: 13px; }
+.checks { margin-top: 10px; font-size: 13px; }
+.checks div { padding: 2px 0; }
+.ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+td.ops button { padding: 2px 8px; font-size: 12px; margin: 0 2px 2px 0; }
+tr.off td { opacity: .5; }
+.badge.primary { color: var(--accent); }
+@media (max-width: 900px) { header { gap: 12px; } input[type=password] { width: 140px; } }
 @media (max-width: 700px) {
   header { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
   .token { margin-left: 0; width: 100%; } input[type=password] { width: 100%; }

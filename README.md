@@ -7,7 +7,7 @@
 > - 🤗 **HuggingFace 模型**：下载后直接 `vllm serve`，按 [CNCF ModelPack](https://github.com/modelpack/model-spec) 规范存放，可与 modctl 等工具配合
 > - 📦 **GitHub Release 文件**：k9s、kubectl 插件等各种 CLI 工具的安装包
 >
-> 可以直接使用公共服务（同步到华为云 SWR），也可以 Fork 到自己的云账号，或者用 **docker compose 私有化部署**在公司内网，不依赖 GitHub。
+> 可以直接使用公共服务（同步到华为云 SWR），也可以 Fork 到自己的云账号，或者用 **docker compose 私有化部署**在公司内网，不依赖 GitHub。目标仓库支持**华为云 SWR、阿里云 ACR、腾讯云 TCR、Harbor** 及任意 OCI 仓库，可以同时同步到多个。
 
 <div align="center">
 
@@ -34,6 +34,7 @@
 - [HuggingFace 模型（vLLM）](#-huggingface-模型vllm)
 - [GitHub Release 文件](#-github-release-文件)
 - [在 Kubernetes / docker-compose 中引用镜像](#-在-kubernetes--docker-compose-中引用镜像)
+- [目标仓库：华为云 / 阿里云 / 腾讯云 / Harbor](#-目标仓库华为云--阿里云--腾讯云--harbor)
 - [Fork 部署你自己的同步服务](#-fork-部署你自己的同步服务)
 - [私有化部署（docker compose）](#-私有化部署docker-compose)
 - [自建实时镜像代理](#-自建实时镜像代理)
@@ -50,7 +51,8 @@
 | **适合** | 个人、开发测试 | 团队，想用自己的命名空间与配额 | 公司内网、需要完全自主可控 |
 | **提交同步** | 在本仓库提 Issue | 在你的 Fork 提 Issue | 网页或 `swr-mirror request` |
 | **在哪里执行** | GitHub Actions | GitHub Actions | 你自己的服务器（可走代理） |
-| **存到哪里** | `swr.cn-east-3.myhuaweicloud.com/sreyun` | 你的华为云 SWR，可再复制到阿里云 ACR / 腾讯云 TCR / Harbor | 自带的 registry:2，或 Harbor / SWR / ACR 等已有仓库 |
+| **存到哪里** | `swr.cn-east-3.myhuaweicloud.com/sreyun` | 你的华为云 SWR，可同时同步到阿里云 ACR / 腾讯云 TCR / Harbor 等 | 自带的 registry:2，或华为云 / 阿里云 / 腾讯云 / Harbor，可同时多个 |
+| **配置目标仓库** | — | `SYNC_TARGETS` 密钥（JSON），`setup-fork.sh --add-targets` 交互生成 | 网页「目标仓库」页面，支持测试连接 |
 | **需要准备** | 无 | GitHub 账号、华为云 AK/SK | 一台装有 Docker 的服务器 |
 | **说明** | [快速开始](#-快速开始拉取已同步的镜像) | [Fork 部署](#-fork-部署你自己的同步服务) | [私有化部署](#-私有化部署docker-compose) |
 
@@ -141,6 +143,7 @@ curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools
 | `SWR_MIRROR` | 镜像仓库，等同 `--mirror`：`<域名>/<命名空间>`，内网 HTTP 仓库写成 `http://<地址>/<命名空间>`；默认公共服务 |
 | `SWR_MIRROR_SERVER` | 私有化同步服务地址，如 `http://192.168.1.10:8080`；设置后镜像仓库地址自动从服务获取 |
 | `SWR_MIRROR_TOKEN` | 向私有化同步服务提交同步请求用的管理令牌 |
+| `SWR_MIRROR_LAYOUT` | 镜像仓库的路径布局，`flat` 表示仓库名压平成一级（阿里云 / 腾讯云个人版）；私有化部署时自动获取 |
 | `SWR_MIRROR_USERNAME` / `SWR_MIRROR_PASSWORD` | 需要登录才能拉取的仓库（如 Harbor 私有项目） |
 | `HF_ENDPOINT` / `HF_TOKEN` | HuggingFace 地址（默认 `https://hf-mirror.com`，也可用 `--hf-endpoint`）与受限模型令牌 |
 
@@ -302,6 +305,48 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 
 ---
 
+## 🎯 目标仓库：华为云 / 阿里云 / 腾讯云 / Harbor
+
+同步的内容可以推送到任意 OCI 镜像仓库，并且可以**同时配置多个**：第一个启用的是**主仓库**（从海外拉取后推送到这里，客户端也从这里拉取），其余仓库从主仓库原样复制（`oras copy`），海外流量只走一次，摘要保持不变。某个仓库复制失败只会在结果里给出警告，不影响其他仓库。
+
+| 类型 | 地址示例 | 登录 | 默认布局 | 公开与否 |
+|------|----------|------|----------|----------|
+| `huawei` 华为云 SWR | `swr.cn-east-3.myhuaweicloud.com` | 只填 AK/SK 即可（自动计算长期登录密码），也可以填用户名密码 | nested | 同步后自动设为公开（需要 AK/SK） |
+| `aliyun` 阿里云 ACR | 个人版 `registry.cn-hangzhou.aliyuncs.com`，企业版 `<实例>-registry.cn-hangzhou.cr.aliyuncs.com` | 阿里云账号全名 + ACR 固定密码 | flat | 由命名空间的「默认仓库类型」决定；需开启「自动创建仓库」 |
+| `tencent` 腾讯云 TCR | 个人版 `ccr.ccs.tencentyun.com`，企业版 `<实例>.tencentcloudcr.com` | 腾讯云账号 ID + 镜像仓库密码 | flat | 由命名空间设置决定；命名空间需先创建 |
+| `harbor` Harbor | `harbor.example.com` | Harbor 用户或 robot 账号 | nested | 项目不存在时自动创建（可设为公开项目；robot 账号需先手动建项目） |
+| `generic` 通用仓库 | `registry:5000`、`192.168.1.10:5000` | 可选 | nested | 由仓库自身控制 |
+
+**路径布局**：同步内容按「带域名的原始路径」存放，例如 `docker.io/library/nginx`。阿里云、腾讯云的**个人版不支持多级仓库名**，需要用 `flat` 布局把路径压平成一级：
+
+| 原始路径 | nested | flat |
+|----------|--------|------|
+| `docker.io/library/nginx:1.27` | `<命名空间>/docker.io/library/nginx:1.27` | `<命名空间>/docker.io_library_nginx:1.27` |
+| HuggingFace `Qwen/Qwen3-0.6B` | `<命名空间>/models/huggingface.co/qwen/qwen3-0.6b` | `<命名空间>/models_huggingface.co_qwen_qwen3-0.6b` |
+
+压平后超过 64 个字符的名字会截断并加上哈希。主仓库是 flat 布局时，客户端需要知道这一点：私有化部署时 `swr-mirror` 自动获取，其他情况加 `--layout flat`（或环境变量 `SWR_MIRROR_LAYOUT=flat`），下载脚本加 `LAYOUT=flat`。同步结果里给出的命令已经包含这些设置。
+
+**私有化部署**：在网页「目标仓库」页面添加、编辑、调整顺序和测试连接（检查能否访问、登录、推送权限，以及 Harbor 项目是否存在）。密码保存在数据卷的 `/data/targets.json`（只有服务用户可读），页面上不回显。
+
+**GitHub 版**：把 JSON 保存为仓库密钥 `SYNC_TARGETS`（`setup-fork.sh --add-targets` 可以交互生成）：
+
+```json
+[
+  {"type": "huawei",  "registry": "swr.cn-east-3.myhuaweicloud.com", "namespace": "myorg",
+   "ak": "<AK>", "sk": "<SK>", "public": true},
+  {"type": "aliyun",  "registry": "registry.cn-hangzhou.aliyuncs.com", "namespace": "myorg",
+   "username": "<阿里云账号>", "password": "<ACR 固定密码>", "name": "阿里云杭州"},
+  {"type": "tencent", "registry": "ccr.ccs.tencentyun.com", "namespace": "myorg",
+   "username": "<账号 ID>", "password": "<密码>"},
+  {"type": "harbor",  "registry": "harbor.example.com", "namespace": "mirror",
+   "username": "admin", "password": "<密码>", "public": true}
+]
+```
+
+每项可用的字段：`type`、`name`、`registry`、`namespace`、`username` / `password`、`ak` / `sk`（华为云）、`layout`（`nested` / `flat`，省略时按类型取默认值）、`public`、`plain_http`、`insecure`（自签名证书）、`public_registry`（客户端地址，如 `https://hub.example.com`）、`disabled`。已同步清单与存储报告仍然读取仓库变量 `REGISTRY` / `NAMESPACE` 指向的华为云 SWR。
+
+---
+
 ## 🍴 Fork 部署你自己的同步服务
 
 想同步到自己的云账号（自定义命名空间、团队私有使用、或同步进内网仓库）：
@@ -326,24 +371,21 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 | `NAMESPACE` | Variable | SWR 组织名 |
 | `ALLOW_PUBLIC_SYNC` | Variable（可选） | `true` 时允许任何人通过 Issue 触发同步（默认只允许仓库成员） |
 | `HF_MAX_GB` | Variable（可选） | 单个 HuggingFace 模型的大小上限，默认 40 |
-| `EXTRA_REGISTRY` / `EXTRA_NAMESPACE` | Variable（可选） | 额外同步目标，见下文 |
-| `EXTRA_LAYOUT` | Variable（可选） | `nested`（默认）或 `flat` |
-| `EXTRA_USERNAME` / `EXTRA_PASSWORD` | Secret（可选） | 额外同步目标的登录凭据 |
+| `SYNC_TARGETS` | Secret（可选） | 多个目标仓库（JSON），设置后取代 `REGISTRY` / `NAMESPACE` 作为同步目标，见[目标仓库](#-目标仓库华为云--阿里云--腾讯云--harbor) |
+| `EXTRA_REGISTRY` / `EXTRA_NAMESPACE` / `EXTRA_LAYOUT` | Variable（可选） | 旧方式：一个额外同步目标（仍然兼容，建议改用 `SYNC_TARGETS`） |
+| `EXTRA_USERNAME` / `EXTRA_PASSWORD` | Secret（可选） | 旧方式：额外同步目标的登录凭据 |
 
 > 从旧版本升级的 Fork：`REGISTRY`、`NAMESPACE` 已从 Secret 改为 Variable（它们不是敏感信息，存为 Secret 会导致日志里仓库名被打码），请重新运行 `setup-fork.sh` 或手动添加这两个变量。
 
-### 额外同步目标：阿里云 ACR / 腾讯云 TCR / Harbor / 内网仓库
+### 同时同步到阿里云、腾讯云、Harbor
 
-主目标同步成功后，再用 `oras copy` 把同一份内容原样复制到另一个镜像仓库，摘要保持不变，镜像（含多架构）、Ollama 模型、文件、HuggingFace 模型都适用。复制失败只会在回复里标出警告，不影响主目标。私有化部署同样支持（`.env` 中的 `EXTRA_*`）。
+在初始化时加上 `--add-targets`，按提示录入各个目标仓库（密码输入不回显、不落盘），脚本会把它们保存为 `SYNC_TARGETS` 密钥：
 
 ```bash
-bash tools/setup-fork.sh --registry swr.cn-east-3.myhuaweicloud.com --namespace myorg \
-  --extra-registry registry.cn-hangzhou.aliyuncs.com --extra-namespace myorg --extra-layout flat
+bash tools/setup-fork.sh --registry swr.cn-east-3.myhuaweicloud.com --namespace myorg --add-targets
 ```
 
-- 阿里云 ACR、腾讯云 TCR 的个人版一般不支持多级仓库名，用 `--extra-layout flat`：`docker.io/library/nginx` 存为 `docker.io_library_nginx`。企业版和 Harbor 可以用默认的 `nested`。
-- 目标仓库是否公开由对应平台控制：阿里云可在命名空间设置里把"默认仓库类型"设为公开。
-- 个人版仓库是否接受文件、模型这类 OCI 制品因平台而异，不接受时只会出现警告。
+也可以写好 JSON 文件后用 `--targets targets.json` 导入。格式与各类仓库的说明见[目标仓库](#-目标仓库华为云--阿里云--腾讯云--harbor)。
 
 ### 批量同步与存储报告
 
@@ -447,15 +489,12 @@ PUBLIC_URL=https://mirror.example.com
 | `DOCKERHUB_MIRROR` | 没有代理时使用的 Docker Hub 镜像源 |
 | `HF_ENDPOINT` / `HF_TOKEN` | HuggingFace 地址（如 `https://hf-mirror.com`）与受限模型令牌 |
 | `GITHUB_PROXY` | GitHub 下载加速前缀 |
-| `REGISTRY` / `NAMESPACE` | 目标仓库，默认自带的 `registry:5000`、命名空间 `mirror` |
-| `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` | 目标仓库登录凭据；华为云 SWR 也可以只填 `HW_AK` / `HW_SK` |
-| `REGISTRY_PLAIN_HTTP` / `REGISTRY_INSECURE` | 目标仓库使用 HTTP / 自签名证书 |
-| `PUBLIC_REGISTRY` / `PUBLIC_URL` | 客户端看到的仓库地址与服务地址；留空时按访问地址推算 |
-| `EXTRA_*` | 额外同步目标，与 GitHub 版相同 |
+| `REGISTRY` / `NAMESPACE` / `REGISTRY_*` / `HW_AK` / `EXTRA_*` | 初始目标仓库：只在首次启动时导入，之后在网页「目标仓库」页面管理 |
+| `PUBLIC_URL` | 本服务的对外地址；留空时按访问地址推算 |
 | `WORKERS` / `JOB_TIMEOUT_HOURS` | 并发任务数（默认 2）、单个任务最长时间（默认 6 小时） |
 | `SERVER_PORT` / `REGISTRY_PORT` | 对外端口，默认 8080 / 5000 |
 
-**改用已有仓库**：清空 `COMPOSE_PROFILES`（不再启动自带仓库），设置 `REGISTRY`、`NAMESPACE`、登录凭据，并把 `REGISTRY_PLAIN_HTTP` 改为 `false`。目标是华为云 SWR 时，同步的仓库会自动设为公开；其他仓库的访问权限由仓库自身控制。
+**目标仓库**：在网页「目标仓库」页面添加华为云、阿里云、腾讯云、Harbor 等仓库，调整顺序决定哪个是主仓库，见[目标仓库](#-目标仓库华为云--阿里云--腾讯云--harbor)。完全不需要自带仓库时，清空 `.env` 中的 `COMPOSE_PROFILES`，并在网页上删除「自带仓库」这个目标。
 
 ### 升级、备份与清理
 
@@ -485,6 +524,8 @@ docker compose pull && docker compose up -d     # 升级到最新版本（运行
 | `GET /api/jobs/{id}/log?offset=N` | 增量读取运行日志 |
 | `POST /api/jobs/{id}/retry`、`POST /api/jobs/{id}/cancel` | 重新同步、取消 |
 | `GET /api/index.json` | 已同步内容清单（与 `images.json` 格式相同） |
+| `GET /api/targets`、`POST /api/targets`、`PUT` / `DELETE /api/targets/{id}` | 目标仓库的增删改查（密码不回显，修改时留空表示不变） |
+| `POST /api/targets/{id}/test`、`POST /api/targets/order` | 测试连接；调整顺序（`{"ids": [...]}`，第一个是主仓库） |
 | `GET /healthz` | 健康检查 |
 
 ```bash
@@ -494,7 +535,7 @@ curl -H "Authorization: Bearer $TOKEN" -d '{"input":"nginx:1.27"}' http://<服�
 ### 安全设计
 
 - 自带仓库拆成两个容器共用一份存储：可写的只在 compose 内部网络可见，对外的 5000 端口只读，局域网内的机器无法往仓库里推送。
-- 提交、重试、取消任务需要管理令牌；同步脚本拿不到管理令牌与仓库密码（通过只有服务可读的凭据文件登录）。
+- 提交任务、管理目标仓库需要管理令牌；同步脚本拿不到管理令牌，仓库密码不经命令行或环境变量传递，只保存在只有服务用户可读（0600）的配置与凭据文件中。
 - 输入校验与 GitHub 版相同：只经环境变量传给脚本、严格的正则校验，不会拼进命令。
 - 服务以非 root 用户运行；大文件下载到数据卷，不占用容器层。
 
@@ -575,13 +616,13 @@ curl -H "Authorization: Bearer $TOKEN" -d '{"input":"nginx:1.27"}' http://<服�
 | `.github/workflows/server-ci.yml` | 私有化部署端到端测试（docker compose） |
 | `.github/actions/swr-mirror/` | 从当前提交编译 swr-mirror，供各工作流使用 |
 | `.github/scripts/sync-image.sh`、`sync-file.sh`、`sync-hf.sh` | 各类同步流程：校验、复制、设为公开、回复结果（GitHub 与私有化部署共用） |
-| `.github/scripts/common.sh` | 共用函数：回复、权限、上游检查、额外目标、两种运行环境的适配 |
-| `.github/scripts/extra-target.sh` | 复制到额外同步目标 |
+| `.github/scripts/common.sh` | 共用函数：回复、权限、上游检查、多个目标仓库、两种运行环境的适配 |
 | `.github/scripts/swr-login.sh` | 由 AK/SK 计算 SWR 长期登录凭据并登录 |
 | `.github/scripts/build-index.py` | 生成已同步清单 |
 | `.github/scripts/install-tools.sh` | 安装 skopeo 与 oras（校验 sha256） |
-| `cmd/swr-mirror/` | 命令行工具，以及工作流使用的内部命令（`normalize`、`check`、`swr`、`modelpack`、`manifest-info`） |
+| `cmd/swr-mirror/` | 命令行工具，以及工作流使用的内部命令（`normalize`、`check`、`swr`、`modelpack`、`manifest-info`、`targets`） |
 | `internal/server` | 私有化同步服务：任务队列、HTTP API、网页 |
+| `internal/targets` | 目标仓库：华为云 / 阿里云 / 腾讯云 / Harbor / 通用仓库的配置、路径布局、登录、Harbor 项目、复制与测试连接 |
 | `Dockerfile`、`deploy/` | 同步服务镜像与 docker compose 部署文件 |
 | `internal/names` | 名称规范化：命令行工具与同步流程共用的唯一实现 |
 | `internal/upstream` | 上游存在性检查与纠正建议 |

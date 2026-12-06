@@ -52,7 +52,7 @@ func runOllama(args []string) error {
 	type src struct{ label, host, repo string }
 	var srcs []src
 	if *source != "ollama" {
-		srcs = append(srcs, src{"镜像仓库 " + host, host, ns + "/" + names.OllamaHost + "/" + name})
+		srcs = append(srcs, src{"镜像仓库 " + host, host, f.repo(ns, names.OllamaHost+"/"+name)})
 	}
 	if *source != "mirror" {
 		srcs = append(srcs, src{"Ollama 官方仓库", names.OllamaHost, name})
