@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,7 +24,13 @@ var trivyBin = "trivy"
 var (
 	scannerOnce sync.Once
 	scannerVer  string
+	// 同一时间只运行一个扫描：并发的任务各自下载漏洞库到同一个缓存目录时，一个进程替换数据库文件，
+	// 另一个正在读取（mmap）的进程会崩溃（bbolt SIGSEGV）
+	scanMu sync.Mutex
 )
+
+// errTrivyCrash 表示 Trivy 进程崩溃（panic / fatal error），多半是漏洞库文件损坏。
+var errTrivyCrash = errors.New("Trivy 崩溃")
 
 // scannerVersion 返回 Trivy 版本；镜像里没有 Trivy 时为空。
 func (r *Runner) scannerVersion() string {
@@ -81,15 +88,20 @@ func (r *Runner) scanResults(ctx context.Context, j *Job, dir string, primary ta
 		args = append(args, ref)
 		out := &ScanResult{}
 		var err error
+		scanMu.Lock()
 		for try := 0; try < 2; try++ { // 失败时重试一次（漏洞库下载中断等）
 			sctx, cancel := context.WithTimeout(ctx, 40*time.Minute)
 			err = r.trivy(sctx, j, logw, args...)
 			cancel()
-			if err == nil || ctx.Err() != nil {
+			if err == nil || ctx.Err() != nil || try == 1 {
 				break
+			}
+			if errors.Is(err, errTrivyCrash) { // 漏洞库可能已损坏：删掉后重新下载
+				_ = os.RemoveAll(filepath.Join(cache, "db"))
 			}
 			fmt.Fprintf(logw, "扫描失败，重试：%v\n", err)
 		}
+		scanMu.Unlock()
 		if err == nil {
 			out.Counts, err = countVulns(filepath.Join(dir, report))
 		}
@@ -155,6 +167,13 @@ func (r *Runner) trivy(ctx context.Context, j *Job, logw io.Writer, args ...stri
 			return ctx.Err()
 		}
 		msg := strings.TrimSpace(stderr.String())
+		if i := strings.Index(msg, "fatal error:"); i >= 0 || strings.Contains(msg, "panic:") || strings.Contains(msg, "SIGSEGV") {
+			if i < 0 {
+				i = 0
+			}
+			first, _, _ := strings.Cut(msg[i:], "\n")
+			return fmt.Errorf("%w：%s", errTrivyCrash, first)
+		}
 		if i := strings.LastIndex(msg, "\n"); i >= 0 {
 			msg = msg[i+1:]
 		}
