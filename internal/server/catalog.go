@@ -2,9 +2,7 @@ package server
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
-	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -54,24 +52,25 @@ func (c *catalog) Get(ctx context.Context) ([]IndexItem, string) {
 	if err != nil { // 不支持列目录（华为云 SWR 等）、flat 布局（无法还原原始路径）或还没有目标仓库
 		items, c.source = c.fromHistory(), "history"
 	}
+	// 大小来自任务记录（每个标签最近一次同步的大小；列表里显示第一个标签的）
+	var sizes map[string]int64
+	if c.store != nil {
+		sizes = sizesFromHistory(c.store.List(0))
+	}
+	for i := range items {
+		it := &items[i]
+		for _, t := range it.Tags {
+			if n, ok := sizes[it.Kind+" "+it.Source+" "+t]; ok {
+				it.Size = n
+				break
+			}
+		}
+	}
 	c.items, c.expires = items, time.Now().Add(time.Minute)
 	return c.items, c.source
 }
 
-func (c *catalog) client(t targets.Target) *registry.Client {
-	cl := registry.New(t.Registry)
-	cl.UserAgent = "swr-mirror-server/" + c.cfg.Version
-	cl.Username, cl.Password = t.Credentials()
-	if t.PlainHTTP {
-		cl.Scheme = "http"
-	}
-	if t.Insecure {
-		t := registry.Transport().(*http.Transport)
-		t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // 用户明确配置了自签名证书的内网仓库
-		cl.HTTP = &http.Client{Transport: t}
-	}
-	return cl
-}
+func (c *catalog) client(t targets.Target) *registry.Client { return targetClient(t, c.cfg.Version) }
 
 func (c *catalog) fromRegistry(ctx context.Context) ([]IndexItem, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -144,28 +143,21 @@ func (c *catalog) fromHistory() []IndexItem {
 	jobs := c.store.List(0)
 	for i := len(jobs) - 1; i >= 0; i-- {
 		j := jobs[i]
-		if j.Status != StatusSucceeded {
+		if j.Status != StatusSucceeded && len(j.Results) == 0 {
 			continue
 		}
-		for _, item := range j.Items {
-			switch j.Kind {
-			case "image":
-				repo, tag := names.SplitRef(item)
-				kind := "image"
-				if strings.HasPrefix(repo, names.OllamaHost+"/") {
-					kind = "model"
+		items := j.Items
+		if len(j.Results) > 0 { // 有结构化结果时只统计成功的条目（部分失败的任务也会计入成功的部分）
+			items = nil
+			for _, r := range j.Results {
+				if r.OK {
+					items = append(items, r.Item)
 				}
-				add(kind, repo, tag)
-			case "hf":
-				name, rev, _ := strings.Cut(item, "@")
-				if rev == "" {
-					rev = "main"
-				}
-				add("hf", "huggingface.co/"+strings.ToLower(name), rev)
-			case "file":
-				if _, repo, tag, _, err := names.File(item); err == nil {
-					add("file", strings.TrimPrefix(repo, "files/"), tag)
-				}
+			}
+		}
+		for _, item := range items {
+			if kind, source, tag, ok := indexKey(j.Kind, item); ok {
+				add(kind, source, tag)
 			}
 		}
 	}
@@ -175,6 +167,30 @@ func (c *catalog) fromHistory() []IndexItem {
 	}
 	sortItems(items)
 	return items
+}
+
+// indexKey 把任务条目（prepare 输出的规范写法）换成清单中的类别、来源与标签。
+func indexKey(jobKind, item string) (kind, source, tag string, ok bool) {
+	switch jobKind {
+	case "image":
+		repo, tag := names.SplitRef(item)
+		kind := "image"
+		if strings.HasPrefix(repo, names.OllamaHost+"/") {
+			kind = "model"
+		}
+		return kind, repo, tag, true
+	case "hf":
+		name, rev, _ := strings.Cut(strings.TrimPrefix(item, "huggingface.co/"), "@")
+		if rev == "" {
+			rev = "main"
+		}
+		return "hf", "huggingface.co/" + strings.ToLower(name), rev, true
+	case "file":
+		if _, repo, tag, _, err := names.File(item); err == nil {
+			return "file", strings.TrimPrefix(repo, "files/"), tag, true
+		}
+	}
+	return "", "", "", false
 }
 
 // classifyRepo 判断命名空间下的仓库是否由同步创建，并给出类别与来源（与 build-index.py 规则一致）。

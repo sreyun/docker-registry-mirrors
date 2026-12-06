@@ -7,164 +7,460 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <div class="brand"><strong>swr-mirror</strong> 同步服务 <span id="version" class="muted"></span></div>
-  <nav>
-    <a href="#/" data-nav="home">同步</a>
-    <a href="#/catalog" data-nav="catalog">已同步内容</a>
-    <a href="#/targets" data-nav="targets">目标仓库</a>
-    <a href="#/client" data-nav="client">客户端</a>
-  </nav>
-  <div class="token">
-    <input id="token" type="password" placeholder="管理令牌" autocomplete="off" aria-label="管理令牌">
-  </div>
-</header>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#/">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h11l-3-3M20 17H9l3 3"/></svg></span>
+      <span><strong>swr-mirror</strong><small id="version"></small></span>
+    </a>
+    <nav id="nav">
+      <a href="#/" data-nav="overview"><svg viewBox="0 0 24 24"><path d="M3 12l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg>工作台</a>
+      <div class="nav-group">同步</div>
+      <a href="#/new" data-nav="new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>新建同步</a>
+      <a href="#/jobs" data-nav="jobs"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>任务<span class="nav-badge" id="badge-jobs" hidden></span></a>
+      <a href="#/catalog" data-nav="catalog"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg>已同步内容</a>
+      <a href="#/subs" data-nav="subs"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg>订阅<span class="nav-badge warn" id="badge-subs" hidden></span></a>
+      <div class="nav-group admin-only">管理</div>
+      <a href="#/targets" data-nav="targets" class="admin-only"><svg viewBox="0 0 24 24"><path d="M4 6h16v5H4zM4 13h16v5H4zM8 8.5h.01M8 15.5h.01"/></svg>目标仓库</a>
+      <a href="#/policy" data-nav="policy" class="admin-only"><svg viewBox="0 0 24 24"><path d="M9 11l2 2 4-4M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>同步策略</a>
+      <a href="#/security" data-nav="security" class="admin-only"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>安全扫描</a>
+      <a href="#/notify" data-nav="notify" class="admin-only"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg>通知与监控</a>
+      <div class="nav-group">帮助</div>
+      <a href="#/client" data-nav="client"><svg viewBox="0 0 24 24"><path d="M4 17l6-5-6-5M12 19h8"/></svg>客户端</a>
+    </nav>
+    <div class="sidebar-foot muted small" id="sidebar-foot"></div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
 
-<main>
-  <section id="view-home">
-    <div class="card">
-      <h2>提交同步</h2>
-      <form id="submit-form">
-        <textarea id="input" rows="5" spellcheck="false" placeholder="每行一个，可混合填写：
-nginx:1.27
-vllm/vllm-openai:latest
-ollama.com/library/qwen3:0.6b
-huggingface.co/Qwen/Qwen3-0.6B
-https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"></textarea>
-        <div class="row">
-          <label><input id="multi" type="checkbox" checked> 镜像同步全部架构</label>
-          <span class="grow"></span>
-          <span id="submit-msg" class="muted"></span>
-          <button type="submit">提交</button>
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menu-btn" aria-label="菜单"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <div class="crumbs" id="crumbs"></div>
+      <span class="grow"></span>
+      <div class="account">
+        <span class="role" id="role-badge"></span>
+        <button class="btn ghost sm" id="login-btn">登录</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- 工作台 -->
+      <section id="view-overview" class="view" hidden>
+        <div id="onboarding"></div>
+        <div class="stats" id="stats"></div>
+        <div class="cols">
+          <div class="col-main">
+            <div class="card">
+              <div class="card-head"><h2>快速同步</h2><a href="#/new" class="link small">更多选项 →</a></div>
+              <form id="quick-form" class="quick">
+                <input id="quick-input" class="input" placeholder="镜像、模型或下载地址，如 nginx:1.27、huggingface.co/Qwen/Qwen3-0.6B" autocomplete="off" spellcheck="false">
+                <button class="btn primary" type="submit">同步</button>
+              </form>
+              <p class="muted small" id="quick-target"></p>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2>最近任务</h2><a href="#/jobs" class="link small">全部任务 →</a></div>
+              <div id="recent-jobs"></div>
+            </div>
+          </div>
+          <div class="col-side">
+            <div class="card">
+              <div class="card-head"><h2>需要关注</h2></div>
+              <div id="attention"></div>
+            </div>
+          </div>
         </div>
-      </form>
-      <p class="muted small" id="target-line"></p>
-      <p class="muted small">镜像、Ollama 模型、HuggingFace 模型、GitHub Release 文件按类别分别建任务；上游不存在时会给出纠正建议。</p>
-    </div>
+      </section>
 
-    <div class="card">
-      <div class="row"><h2>任务</h2><span class="grow"></span><span id="jobs-msg" class="muted small"></span></div>
-      <table class="jobs">
-        <thead><tr><th>#</th><th>类型</th><th>内容</th><th>状态</th><th>提交时间</th></tr></thead>
-        <tbody id="jobs"></tbody>
-      </table>
-    </div>
-  </section>
+      <!-- 新建同步 -->
+      <section id="view-new" class="view" hidden>
+        <div class="cols">
+          <div class="col-main">
+            <div class="card">
+              <div class="card-head"><h2>新建同步</h2>
+                <div class="seg" role="tablist">
+                  <button class="active" data-tab="manual" type="button">手动输入</button>
+                  <button data-tab="file" type="button">从清单导入</button>
+                </div>
+              </div>
+              <form id="submit-form">
+                <div id="drop" class="drop" hidden>
+                  <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></svg>
+                  <p><strong>把文件拖到这里</strong>，或 <button type="button" class="link" id="pick-file">选择文件</button></p>
+                  <p class="muted small">Kubernetes 清单、Helm Chart（.tgz / values.yaml / helm template 输出）、docker-compose、Dockerfile。只在服务端识别其中的镜像，不会执行任何内容。</p>
+                  <input type="file" id="file-input" hidden accept=".yaml,.yml,.json,.tgz,.gz,.txt,.dockerfile,Dockerfile">
+                </div>
+                <label class="field">
+                  <span class="label-row"><span>同步内容 <span class="muted">（每行一个，可混合填写）</span></span><button type="button" class="link small" id="extract-btn" title="把粘贴的 YAML / Dockerfile 换成其中引用的镜像">粘贴了 YAML？提取镜像</button></span>
+                  <textarea id="input" rows="9" spellcheck="false" placeholder="nginx:1.27&#10;vllm/vllm-openai:latest&#10;ollama.com/library/qwen3:0.6b&#10;huggingface.co/Qwen/Qwen3-0.6B&#10;https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"></textarea>
+                </label>
+                <div id="import-result"></div>
+                <div class="form-foot">
+                  <label class="check"><input id="multi" type="checkbox" checked> 镜像同步全部架构</label>
+                  <span class="muted small" id="input-count"></span>
+                  <span class="grow"></span>
+                  <button class="btn primary" type="submit" id="submit-btn">提交同步</button>
+                </div>
+              </form>
+            </div>
+          </div>
+          <div class="col-side">
+            <div class="card">
+              <h3>支持的内容</h3>
+              <ul class="kinds">
+                <li><span class="kind k-image">镜像</span><div>Docker Hub、ghcr.io、quay.io 等公开镜像<button type="button" class="example" data-ex="nginx:1.27">nginx:1.27</button></div></li>
+                <li><span class="kind k-model">Ollama</span><div>Ollama 模型<button type="button" class="example" data-ex="ollama.com/library/qwen3:0.6b">ollama.com/library/qwen3:0.6b</button></div></li>
+                <li><span class="kind k-hf">HF 模型</span><div>HuggingFace 模型（整个仓库）<button type="button" class="example" data-ex="huggingface.co/Qwen/Qwen3-0.6B">huggingface.co/Qwen/Qwen3-0.6B</button></div></li>
+                <li><span class="kind k-file">文件</span><div>GitHub Release 附件<button type="button" class="example" data-ex="https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64">jq-linux-amd64</button></div></li>
+              </ul>
+              <p class="muted small">按类别自动拆分成多个任务；上游不存在时给出纠正建议。</p>
+              <p class="muted small" id="new-target"></p>
+            </div>
+          </div>
+        </div>
+      </section>
 
-  <section id="view-job" hidden>
-    <div class="card">
-      <div class="row">
-        <a href="#/" class="back">← 返回</a>
-        <h2 id="job-title"></h2>
-        <span id="job-status" class="badge"></span>
-        <span class="grow"></span>
-        <button id="job-cancel" class="secondary" hidden>取消</button>
-        <button id="job-retry" class="secondary" hidden>重新同步</button>
-      </div>
-      <pre id="job-input" class="input"></pre>
-      <div id="job-report" class="report"></div>
-    </div>
-    <div class="card">
-      <div class="row"><h2>运行日志</h2><span class="grow"></span><label class="small"><input id="follow" type="checkbox" checked> 自动滚动</label></div>
-      <pre id="job-log" class="log"></pre>
-    </div>
-  </section>
-
-  <section id="view-catalog" hidden>
-    <div class="card">
-      <div class="row"><h2>已同步内容</h2><span class="grow"></span><input id="filter" type="search" placeholder="搜索" aria-label="搜索"></div>
-      <p id="catalog-note" class="muted small"></p>
-      <table class="catalog">
-        <thead><tr><th>类型</th><th>来源</th><th>标签</th><th>获取</th></tr></thead>
-        <tbody id="catalog"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section id="view-targets" hidden>
-    <div class="card">
-      <div class="row">
-        <h2>目标仓库</h2><span class="grow"></span>
-        <span id="targets-msg" class="muted small"></span>
-        <button id="target-add">添加目标仓库</button>
-      </div>
-      <p class="muted small">按顺序同步：第一个启用的是<strong>主仓库</strong>（从海外拉取后推送到这里，客户端也从这里拉取），其余仓库从主仓库原样复制，摘要不变。</p>
-      <div class="table-wrap">
-      <table class="targets">
-        <thead><tr><th>顺序</th><th>名称</th><th>类型</th><th>仓库 / 命名空间</th><th>布局</th><th>客户端地址</th><th>操作</th></tr></thead>
-        <tbody id="targets"></tbody>
-      </table>
-      </div>
-      <div id="target-test" class="checks"></div>
-    </div>
-
-    <div class="card" id="target-form-card" hidden>
-      <h2 id="target-form-title">添加目标仓库</h2>
-      <form id="target-form" autocomplete="off">
-        <div class="grid">
-          <label>类型
-            <select name="type" id="tf-type">
-              <option value="huawei">华为云 SWR</option>
-              <option value="aliyun">阿里云 ACR</option>
-              <option value="tencent">腾讯云 TCR</option>
-              <option value="harbor">Harbor</option>
-              <option value="generic">通用仓库（registry:2 等）</option>
+      <!-- 任务列表 -->
+      <section id="view-jobs" class="view" hidden>
+        <div class="card">
+          <div class="toolbar">
+            <div class="chips" id="job-filter">
+              <button class="chip active" data-f="all">全部</button>
+              <button class="chip" data-f="active">进行中</button>
+              <button class="chip" data-f="pending">待审批</button>
+              <button class="chip" data-f="succeeded">成功</button>
+              <button class="chip" data-f="failed">失败</button>
+              <button class="chip" data-f="closed">已取消 / 拒绝</button>
+            </div>
+            <span class="grow"></span>
+            <select id="job-kind" class="input sm" aria-label="类型">
+              <option value="">全部类型</option><option value="image">镜像</option><option value="hf">HF 模型</option><option value="file">文件</option>
             </select>
-          </label>
-          <label>名称<input name="name" placeholder="如：阿里云杭州"></label>
-          <label>仓库地址<input name="registry" id="tf-registry" required></label>
-          <label>命名空间 / 项目<input name="namespace" required placeholder="如：myorg"></label>
-          <label class="cred">用户名<input name="username" autocomplete="off"></label>
-          <label class="cred">密码<input name="password" type="password" autocomplete="new-password" id="tf-password"></label>
-          <label class="hw">AK<input name="ak" autocomplete="off"></label>
-          <label class="hw">SK<input name="sk" type="password" autocomplete="new-password" id="tf-sk"></label>
-          <label>路径布局
-            <select name="layout" id="tf-layout">
-              <option value="nested">nested：保留多级路径</option>
-              <option value="flat">flat：压平成一级（个人版）</option>
-            </select>
-          </label>
-          <label>客户端地址（可选）<input name="public_registry" placeholder="如 https://hub.example.com，留空同仓库地址"></label>
+            <input id="job-search" class="input sm" type="search" placeholder="搜索内容、提交者" aria-label="搜索">
+            <a href="#/new" class="btn primary sm">新建同步</a>
+          </div>
+          <div id="jobs-table"></div>
         </div>
-        <div class="row checks-row">
-          <label><input type="checkbox" name="plain_http"> 使用 HTTP</label>
-          <label><input type="checkbox" name="insecure"> 自签名证书</label>
-          <label id="tf-public-label"><input type="checkbox" name="public" checked> <span id="tf-public-text">同步后设为公开</span></label>
-          <label><input type="checkbox" name="disabled"> 停用</label>
-        </div>
-        <p id="tf-hint" class="muted small"></p>
-        <div class="row">
-          <span class="grow"></span>
-          <span id="tf-msg" class="muted small"></span>
-          <button type="button" class="secondary" id="tf-test">测试连接</button>
-          <button type="button" class="secondary" id="tf-cancel">取消</button>
-          <button type="submit">保存</button>
-        </div>
-        <div id="tf-checks" class="checks"></div>
-      </form>
-    </div>
-  </section>
+      </section>
 
-  <section id="view-client" hidden>
-    <div class="card">
-      <h2>命令行工具</h2>
-      <p>设置一个环境变量，<code>swr-mirror</code> 就会从本服务获取镜像仓库地址，<code>request</code> 也会提交到这里：</p>
-      <pre class="code" id="client-env"></pre>
-      <p>下载（与本服务同一版本）：</p>
-      <ul id="downloads"></ul>
-      <pre class="code" id="client-install"></pre>
-      <h3>常用命令</h3>
-      <pre class="code">swr-mirror request --wait nginx:1.27      # 提交同步并等待完成
+      <!-- 任务详情 -->
+      <section id="view-job" class="view" hidden>
+        <div class="card">
+          <div class="job-head">
+            <div>
+              <h2 id="job-title"></h2>
+              <div class="meta" id="job-meta"></div>
+            </div>
+            <span class="grow"></span>
+            <div class="actions">
+              <button class="btn primary" id="job-approve" hidden>批准</button>
+              <button class="btn danger-ghost" id="job-reject" hidden>拒绝</button>
+              <button class="btn ghost" id="job-cancel" hidden>取消任务</button>
+              <button class="btn ghost" id="job-retry" hidden>重新同步</button>
+            </div>
+          </div>
+          <div class="item-list" id="job-items"></div>
+          <div id="job-banner"></div>
+          <div class="tabs" role="tablist">
+            <button class="active" data-jtab="result">同步结果</button>
+            <button data-jtab="log">运行日志</button>
+          </div>
+          <div id="jtab-result">
+            <div id="job-results" class="table-wrap"></div>
+            <div id="job-report" class="report"></div>
+          </div>
+          <div id="jtab-log" hidden>
+            <div class="log-bar"><label class="check small"><input id="follow" type="checkbox" checked> 自动滚动</label></div>
+            <pre id="job-log" class="log"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 已同步内容 -->
+      <section id="view-catalog" class="view" hidden>
+        <div class="stats" id="storage-stats"></div>
+        <div class="card">
+          <div class="toolbar">
+            <div class="chips" id="cat-filter">
+              <button class="chip active" data-k="">全部</button>
+              <button class="chip" data-k="image">镜像</button>
+              <button class="chip" data-k="model">Ollama</button>
+              <button class="chip" data-k="hf">HF 模型</button>
+              <button class="chip" data-k="file">文件</button>
+            </div>
+            <span class="grow"></span>
+            <input id="filter" class="input sm" type="search" placeholder="搜索来源" aria-label="搜索">
+          </div>
+          <p id="catalog-note" class="muted small"></p>
+          <div id="catalog-table"></div>
+        </div>
+      </section>
+
+      <!-- 订阅 -->
+      <section id="view-subs" class="view" hidden>
+        <div class="card">
+          <div class="card-head">
+            <div><h2>订阅</h2><p class="muted small">定时检查上游，有新版本或内容变化时自动同步。</p></div>
+            <button class="btn primary admin-only" id="sub-add">添加订阅</button>
+          </div>
+          <div id="subs-list"></div>
+        </div>
+      </section>
+
+      <!-- 目标仓库 -->
+      <section id="view-targets" class="view" hidden>
+        <div class="card">
+          <div class="card-head">
+            <div><h2>目标仓库</h2><p class="muted small">按顺序同步：第一个启用的是<strong>主仓库</strong>（从上游拉取后推送到这里，客户端也从这里拉取），其余仓库从主仓库原样复制，摘要不变。</p></div>
+            <button class="btn primary" id="target-add">添加目标仓库</button>
+          </div>
+          <div id="targets-list"></div>
+        </div>
+      </section>
+
+      <!-- 同步策略 -->
+      <section id="view-policy" class="view" hidden>
+        <div class="cols">
+          <div class="col-main">
+            <form class="card" id="policy-form" autocomplete="off">
+              <div class="card-head"><h2>规则</h2></div>
+              <div class="grid two">
+                <label class="field"><span>允许 <span class="muted">（每行一条，匹配的直接同步）</span></span><textarea name="allow" rows="7" spellcheck="false" placeholder="docker.io/library&#10;ghcr.io/myorg/**&#10;huggingface.co/Qwen/*"></textarea></label>
+                <label class="field"><span>禁止 <span class="muted">（优先于允许）</span></span><textarea name="deny" rows="7" spellcheck="false" placeholder="docker.io/someone/**"></textarea></label>
+              </div>
+              <label class="field inline">不匹配任何规则时
+                <select name="default" class="input">
+                  <option value="allow">直接同步</option>
+                  <option value="approve">需要管理员审批</option>
+                  <option value="deny">禁止</option>
+                </select>
+              </label>
+              <label class="check"><input type="checkbox" name="approve_submit"> 用提交令牌提交的同步一律需要管理员审批</label>
+              <h3>大小上限 <span class="muted small">（0 表示使用默认值）</span></h3>
+              <div class="grid three">
+                <label class="field">单个镜像（GB，默认不限）<input class="input" name="max_image_gb" type="number" min="0" step="0.1"></label>
+                <label class="field">单个文件（GB，默认 2）<input class="input" name="max_file_gb" type="number" min="0" step="0.1"></label>
+                <label class="field">单个模型（GB，默认 40）<input class="input" name="max_hf_gb" type="number" min="0" step="1"></label>
+              </div>
+              <div class="form-foot"><span class="grow"></span><button class="btn primary" type="submit">保存策略</button></div>
+            </form>
+          </div>
+          <div class="col-side">
+            <div class="card">
+              <h3>试一试</h3>
+              <p class="muted small">按表单里（尚未保存的）规则预览处理结果。</p>
+              <textarea id="policy-try" class="input mono" rows="4" spellcheck="false" placeholder="nginx:1.27&#10;ghcr.io/other/app:v1"></textarea>
+              <button class="btn ghost sm" id="policy-try-btn" type="button">检查</button>
+              <div id="policy-try-out" class="try-out"></div>
+            </div>
+            <div class="card help">
+              <h3>规则写法</h3>
+              <ul class="small">
+                <li>匹配规范化后的名字：<code>docker.io/library/nginx:1.27</code>、<code>huggingface.co/Qwen/Qwen3-0.6B</code>、<code>github.com/owner/repo/releases/download/…</code></li>
+                <li><code>*</code> 匹配一级路径内的字符，<code>**</code> 匹配任意字符，<code>?</code> 匹配一个字符</li>
+                <li>不带通配符时按前缀匹配到路径边界：<code>docker.io/library</code> 匹配全部官方镜像</li>
+                <li>不区分大小写；管理令牌提交的同步不需要审批</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 安全扫描 -->
+      <section id="view-security" class="view" hidden>
+        <form class="card" id="scan-form" autocomplete="off">
+          <div class="card-head"><h2>供应链安全</h2><span class="muted small" id="scanner-info"></span></div>
+          <div class="switches">
+            <label class="switch"><input type="checkbox" name="enabled"><span><strong>漏洞扫描</strong><small>同步完成后用 Trivy 按摘要扫描主仓库中的镜像</small></span></label>
+            <label class="switch"><input type="checkbox" name="sbom"><span><strong>生成 SBOM</strong><small>CycloneDX 格式，可在任务详情下载</small></span></label>
+            <label class="switch"><input type="checkbox" name="signatures"><span><strong>复制签名</strong><small>一并复制 cosign 签名、证明与 SBOM（<code>sha256-&lt;摘要&gt;.sig/.att/.sbom</code>）</small></span></label>
+          </div>
+          <label class="field inline">在结果与通知中标出
+            <select name="warn" class="input"><option value="CRITICAL">严重漏洞</option><option value="HIGH">高危及以上</option><option value="MEDIUM">中危及以上</option></select>
+          </label>
+          <p class="muted small">漏洞库首次扫描时下载到数据卷，需要能访问 mirror.gcr.io；访问不了时在 .env 中设置 <code>TRIVY_DB_REPOSITORY</code>。扫描在同步之后进行，不会阻止同步。</p>
+          <div class="form-foot"><span class="grow"></span><button class="btn primary" type="submit">保存</button></div>
+        </form>
+        <div class="card">
+          <div class="card-head"><h2>最近的扫描结果</h2></div>
+          <div id="scan-list"></div>
+        </div>
+      </section>
+
+      <!-- 通知与监控 -->
+      <section id="view-notify" class="view" hidden>
+        <div class="card">
+          <div class="card-head">
+            <div><h2>通知渠道</h2><p class="muted small">企业微信、钉钉、飞书群机器人，或任意接收 JSON 的 Webhook。</p></div>
+            <button class="btn primary" id="hook-add">添加通知</button>
+          </div>
+          <div id="hooks-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Prometheus 监控</h2></div>
+          <p class="small">指标地址：<code id="metrics-url"></code></p>
+          <pre class="code" id="scrape-config"></pre>
+          <p class="muted small">主要指标：<code>swr_mirror_jobs</code>（按状态）、<code>swr_mirror_jobs_finished_total</code>、<code>swr_mirror_synced_bytes_total</code>、<code>swr_mirror_job_duration_seconds</code>、<code>swr_mirror_vulnerabilities_found_total</code>、<code>swr_mirror_subscription_runs_total</code>、<code>swr_mirror_notify_failures_total</code>。</p>
+        </div>
+      </section>
+
+      <!-- 客户端 -->
+      <section id="view-client" class="view" hidden>
+        <div class="cols">
+          <div class="col-main">
+            <div class="card">
+              <h2>1. 下载命令行工具</h2>
+              <p class="muted small">与本服务同一版本。</p>
+              <div class="dl-list" id="downloads"></div>
+              <pre class="code" id="client-install"></pre>
+            </div>
+            <div class="card">
+              <h2>2. 指向本服务</h2>
+              <p class="small">设置环境变量后，<code>swr-mirror</code> 会从本服务获取镜像仓库地址，<code>request</code> 也会提交到这里：</p>
+              <pre class="code" id="client-env"></pre>
+            </div>
+            <div class="card">
+              <h2>3. 常用命令</h2>
+              <pre class="code">swr-mirror request --wait nginx:1.27      # 提交同步并等待完成
+swr-mirror request -f deploy.yaml          # 同步清单 / Chart / compose 文件里的全部镜像
+helm template x ./chart | swr-mirror request -f -
 swr-mirror image nginx:1.27                # 拉取并改回原名
 swr-mirror ollama qwen3:0.6b               # 下载到本机 Ollama 模型目录
 swr-mirror hf Qwen/Qwen3-0.6B              # 下载模型目录，之后 vllm serve
-swr-mirror file https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64
 swr-mirror search vllm                     # 搜索已同步内容</pre>
-      <h3 id="insecure-title">Docker 拉取 HTTP 仓库</h3>
-      <div id="insecure"></div>
+            </div>
+          </div>
+          <div class="col-side">
+            <div class="card" id="insecure-card">
+              <h3>Docker 拉取 HTTP 仓库</h3>
+              <div id="insecure"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 需要登录（READ_AUTH） -->
+      <section id="view-locked" class="view" hidden>
+        <div class="empty big">
+          <svg viewBox="0 0 24 24"><path d="M6 11V8a6 6 0 0 1 12 0v3M5 11h14v10H5z"/></svg>
+          <h2>需要登录</h2>
+          <p class="muted">本服务开启了访问控制，请用令牌登录后查看。</p>
+          <button class="btn primary" id="locked-login">登录</button>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- 弹窗中使用的表单（打开时移入弹窗） -->
+<div id="stash" hidden>
+  <form id="target-form" autocomplete="off">
+    <div class="type-picker" id="tf-types">
+      <label><input type="radio" name="type" value="huawei"><span>华为云 SWR</span></label>
+      <label><input type="radio" name="type" value="aliyun"><span>阿里云 ACR</span></label>
+      <label><input type="radio" name="type" value="tencent"><span>腾讯云 TCR</span></label>
+      <label><input type="radio" name="type" value="harbor"><span>Harbor</span></label>
+      <label><input type="radio" name="type" value="generic"><span>通用仓库</span></label>
     </div>
-  </section>
-</main>
+    <p id="tf-hint" class="hint"></p>
+    <div class="grid two">
+      <label class="field">名称<input class="input" name="name" placeholder="如：阿里云杭州"></label>
+      <label class="field">仓库地址<input class="input" name="registry" id="tf-registry" required></label>
+      <label class="field">命名空间 / 项目<input class="input" name="namespace" required placeholder="如：myorg"></label>
+      <label class="field">路径布局
+        <select class="input" name="layout" id="tf-layout">
+          <option value="nested">nested：保留多级路径</option>
+          <option value="flat">flat：压平成一级（个人版）</option>
+        </select>
+      </label>
+      <label class="field cred">用户名<input class="input" name="username" autocomplete="off"></label>
+      <label class="field cred">密码<input class="input" name="password" type="password" autocomplete="new-password" id="tf-password"></label>
+      <label class="field hw">AK<input class="input" name="ak" autocomplete="off"></label>
+      <label class="field hw">SK<input class="input" name="sk" type="password" autocomplete="new-password" id="tf-sk"></label>
+    </div>
+    <details class="adv">
+      <summary>高级选项</summary>
+      <label class="field">客户端地址（可选）<input class="input" name="public_registry" placeholder="如 https://hub.example.com，留空同仓库地址"></label>
+      <div class="checks-row">
+        <label class="check"><input type="checkbox" name="plain_http"> 使用 HTTP</label>
+        <label class="check"><input type="checkbox" name="insecure"> 自签名证书</label>
+        <label class="check" id="tf-public-label"><input type="checkbox" name="public" checked> <span id="tf-public-text">同步后设为公开</span></label>
+        <label class="check"><input type="checkbox" name="disabled"> 停用</label>
+      </div>
+    </details>
+    <div id="tf-checks" class="checks"></div>
+  </form>
+
+  <form id="sub-form" autocomplete="off">
+    <div class="type-picker two">
+      <label><input type="radio" name="mode" value="track" checked><span><strong>跟踪新版本</strong><small>按规则同步上游最新的几个标签</small></span></label>
+      <label><input type="radio" name="mode" value="refresh"><span><strong>定时同步固定条目</strong><small>上游内容变化时重新同步，如 nginx:latest</small></span></label>
+    </div>
+    <div class="grid two">
+      <label class="field track">镜像仓库<input class="input" name="source" placeholder="如 nginx、docker.io/bitnami/redis"></label>
+      <label class="field track">同步最新的几个<input class="input" name="keep" type="number" min="1" max="50" value="3"></label>
+      <label class="field track">标签规则<input class="input" name="match" placeholder="如 1.27.*,1.28.*；留空表示全部"></label>
+      <label class="field track">排除<input class="input" name="exclude" placeholder="如 *-alpine,*rc*"></label>
+    </div>
+    <label class="field refresh"><span>条目 <span class="muted">（每行一个，镜像、HuggingFace 模型、文件均可）</span></span><textarea class="input mono" name="items" rows="4" spellcheck="false" placeholder="nginx:latest&#10;huggingface.co/Qwen/Qwen3-0.6B"></textarea></label>
+    <div class="grid two">
+      <label class="field">名称<input class="input" name="name" placeholder="留空自动生成"></label>
+      <label class="field">检查间隔
+        <select class="input" name="interval">
+          <option value="1h">每小时</option><option value="6h">每 6 小时</option><option value="12h">每 12 小时</option>
+          <option value="1d" selected>每天</option><option value="7d">每周</option><option value="30d">每 30 天</option>
+        </select>
+      </label>
+    </div>
+    <div class="checks-row">
+      <label class="check"><input type="checkbox" name="multi_arch" checked> 镜像同步全部架构</label>
+      <label class="check track"><input type="checkbox" name="prune"> 清理目标仓库中符合规则的更旧标签</label>
+      <label class="check"><input type="checkbox" name="disabled"> 停用</label>
+    </div>
+    <div id="sf-preview-out" class="checks"></div>
+  </form>
+
+  <form id="hook-form" autocomplete="off">
+    <div class="type-picker">
+      <label><input type="radio" name="type" value="wecom" checked><span>企业微信</span></label>
+      <label><input type="radio" name="type" value="dingtalk"><span>钉钉</span></label>
+      <label><input type="radio" name="type" value="feishu"><span>飞书</span></label>
+      <label><input type="radio" name="type" value="webhook"><span>通用 Webhook</span></label>
+    </div>
+    <p class="hint" id="hf-hint"></p>
+    <div class="grid two">
+      <label class="field">名称<input class="input" name="name" placeholder="如：运维群"></label>
+      <label class="field"><span>加签密钥 <span class="muted">（可选）</span></span><input class="input" name="secret" type="password" autocomplete="new-password" id="hf-secret"></label>
+    </div>
+    <label class="field">Webhook 地址<input class="input" name="url" id="hf-url"></label>
+    <div class="field">通知以下事件</div>
+    <div class="checks-row" id="hf-events">
+      <label class="check"><input type="checkbox" value="failed"> 同步失败</label>
+      <label class="check"><input type="checkbox" value="succeeded"> 同步成功</label>
+      <label class="check"><input type="checkbox" value="approval"> 等待审批</label>
+      <label class="check"><input type="checkbox" value="vuln"> 发现漏洞</label>
+      <label class="check"><input type="checkbox" value="subscription"> 订阅有更新或出错</label>
+    </div>
+    <label class="check"><input type="checkbox" name="disabled"> 停用</label>
+    <div id="hf-msg" class="checks"></div>
+  </form>
+
+  <form id="login-form" autocomplete="off">
+    <p class="small">管理令牌可以使用全部功能；提交令牌可以提交、重试和取消同步。令牌只保存在本浏览器。</p>
+    <label class="field">令牌<input class="input" id="login-token" type="password" autocomplete="current-password" placeholder="ADMIN_TOKEN 或 SUBMIT_TOKEN"></label>
+    <p class="muted small">管理令牌查看方式：<code>docker compose exec server cat /data/admin-token</code></p>
+    <div id="login-msg" class="checks"></div>
+  </form>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-head"><h2 id="modal-title"></h2><button class="icon-btn" id="modal-x" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot" id="modal-foot"></div>
+  </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
 </html>

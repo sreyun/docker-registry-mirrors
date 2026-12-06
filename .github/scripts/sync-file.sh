@@ -18,6 +18,8 @@ MAX_FILES=10
 # 手动运行（需仓库写权限，如 WPECS 按组件目录批量预同步）放宽到 100 个；已同步过的地址直接复用，重复运行很快
 case ${GITHUB_EVENT_NAME:-} in workflow_dispatch | local) MAX_FILES=100 ;; esac
 MAX_BYTES=$((2 * 1024 * 1024 * 1024)) # 单个文件上限 2 GiB
+# 私有化部署的同步策略可以设置更小的上限
+if [[ ${MAX_FILE_BYTES:-} =~ ^[0-9]+$ ]] && [ "$MAX_FILE_BYTES" -gt 0 ] && [ "$MAX_FILE_BYTES" -lt "$MAX_BYTES" ]; then MAX_BYTES=$MAX_FILE_BYTES; fi
 # 可选：GitHub 下载加速前缀（私有化部署无代理时使用），例如 https://ghproxy.example.com/ → https://ghproxy.example.com/https://github.com/...
 GH_PREFIX=${GITHUB_PROXY:-}
 [[ -z $GH_PREFIX || $GH_PREFIX =~ ^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._/-]*)?$ ]] || { echo "GITHUB_PROXY 不合法，已忽略" >&2; GH_PREFIX=""; }
@@ -102,18 +104,21 @@ sync() {
     else
       len=$(curl -fsSIL --retry 3 "$GH_PREFIX$u" | tr -d '\r' | awk 'tolower($1)=="content-length:" {v=$2} END {print v+0}')
       if [ "$len" -gt "$MAX_BYTES" ]; then
-        report+="### ❌ \`$u\`"$'\n'"文件超过 2 GiB 上限（约 $(human "$len")）。"$'\n\n'
+        report+="### ❌ \`$u\`"$'\n'"文件超过 $(human "$MAX_BYTES") 上限（约 $(human "$len")）。"$'\n\n'
+        result fail "$u" file "" "" "$len" "超过大小上限"
         fail=$((fail + 1)); echo "::endgroup::"; continue
       fi
       rm -rf "$tmp/f" && mkdir -p "$tmp/f"
       if ! curl -fL --retry 3 --max-filesize "$MAX_BYTES" -o "$tmp/f/$file" "$GH_PREFIX$u" 2> "$tmp/err"; then
         report+="### ❌ \`$u\`"$'\n'"下载失败：$(clean "$(tail -1 "$tmp/err")")（请确认地址可公开访问）"$'\n\n'
+        result fail "$u" file "" "" 0 "下载失败"
         fail=$((fail + 1)); echo "::endgroup::"; continue
       fi
       # oras 只接受相对路径；文件名会写进 org.opencontainers.image.title，oras pull 时还原
       if ! (cd "$tmp/f" && timeout 60m oras push "${ORAS_T[@]}" "$target" --artifact-type "$ARTIFACT_TYPE" \
              --annotation "org.opencontainers.image.source=$u" "$file:application/octet-stream" > /dev/null 2> "$tmp/err"); then
         report+="### ❌ \`$u\`"$'\n'"推送失败：$(clean "$(grep -m1 -iE 'error|denied|timeout' "$tmp/err" || tail -1 "$tmp/err")")"$'\n\n'
+        result fail "$u" file "" "" 0 "推送失败"
         fail=$((fail + 1)); echo "::endgroup::"; continue
       fi
       digest="sha256:$(sha256sum "$tmp/f/$file" | cut -c1-64)"
@@ -137,6 +142,7 @@ EOF
       manual="oras pull $([ "$PUBLIC_PLAIN" = true ] && echo '--plain-http ')$show_target"
       [ "$PUBLIC_PLAIN" = true ] && manual+=$'\n'"# 或者：curl -fL -o $file http://$PUB_REG/v2/$NAMESPACE/$trepo/blobs/$digest（仓库需允许匿名拉取）"
     fi
+    result ok "$u" file "$target" "$digest" "$size"
     report+="$(cat <<EOF
 ### ✅ \`$file\`
 来源 $u

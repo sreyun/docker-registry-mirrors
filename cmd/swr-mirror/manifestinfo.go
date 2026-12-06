@@ -5,6 +5,7 @@ package main
 //	swr-mirror manifest-info <镜像引用> <源清单文件> <all|system>
 //	第 1 行：架构，如 linux/amd64, linux/arm64
 //	第 2 行：大小（多架构镜像按 linux/amd64 计算）
+//	第 3 行：同一大小的字节数（取不到时为 0），用于同步策略的大小上限与统计
 //
 // 子清单与镜像配置通过 skopeo 读取，与同步使用同一套代理、镜像源与认证配置。
 
@@ -60,14 +61,15 @@ func runManifestInfo(args []string) error {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return fmt.Errorf("解析清单失败：%w", err)
 	}
-	archs, size := manifestInfo(ref, &m, mode, skopeoRaw)
+	archs, size, n := manifestInfo(ref, &m, mode, skopeoRaw)
 	fmt.Println(archs)
 	fmt.Println(size)
+	fmt.Println(n)
 	return nil
 }
 
 // manifestInfo 计算架构与大小；fetch 读取子清单或镜像配置（取不到时只影响展示）。
-func manifestInfo(ref string, m *infoManifest, mode string, fetch func(args ...string) ([]byte, error)) (archs, size string) {
+func manifestInfo(ref string, m *infoManifest, mode string, fetch func(args ...string) ([]byte, error)) (archs, size string, bytes int64) {
 	if len(m.Manifests) > 0 {
 		var plats []string
 		pick := ""
@@ -97,11 +99,12 @@ func manifestInfo(ref string, m *infoManifest, mode string, fetch func(args ...s
 			if raw, err := fetch("--raw", "docker://"+repoOf(ref)+"@"+pick); err == nil {
 				var sub infoManifest
 				if json.Unmarshal(raw, &sub) == nil {
-					size = progress.Human(sub.size())
+					bytes = sub.size()
+					size = progress.Human(bytes)
 				}
 			}
 		}
-		return archs, size
+		return archs, size, bytes
 	}
 	archs = "未知"
 	if raw, err := fetch("--config", "docker://"+ref); err == nil {
@@ -116,7 +119,7 @@ func manifestInfo(ref string, m *infoManifest, mode string, fetch func(args ...s
 			archs = cfg.OS + "/" + cfg.Architecture
 		}
 	}
-	return archs, progress.Human(m.size())
+	return archs, progress.Human(m.size()), m.size()
 }
 
 func repoOf(ref string) string {

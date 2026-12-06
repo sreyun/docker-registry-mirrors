@@ -78,6 +78,14 @@ close_issue() { # $1 = succeeded | failure
 
 out() { [ -n "${GITHUB_OUTPUT:-}" ] && printf '%s\n' "$1" >> "$GITHUB_OUTPUT" || true; }
 
+# 私有化部署：每一项的结构化结果另外写一行 JSON（RESULTS_FILE），供同步服务统计、通知、漏洞扫描使用。
+# $1 ok|fail $2 条目（与 prepare 输出的写法一致）$3 类别 image|model|file|hf $4 主仓库推送地址 $5 摘要 $6 大小（字节）$7 失败原因
+result() {
+  [ -n "${RESULTS_FILE:-}" ] || return 0
+  jq -nc --arg s "$1" --arg i "$2" --arg k "$3" --arg r "${4:-}" --arg d "${5:-}" --arg n "${6:-0}" --arg e "${7:-}" \
+    '{ok: ($s == "ok"), item: $i, kind: $k, ref: $r, digest: $d, size: (($n | tonumber?) // 0), error: $e}' >> "$RESULTS_FILE" 2>/dev/null || true
+}
+
 # 用户输入中可能有反引号等字符：回显到 Markdown 前去掉，避免破坏格式
 clean() { printf '%s' "$1" | tr -d '`\r\n' | cut -c1-200; }
 

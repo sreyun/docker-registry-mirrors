@@ -7,6 +7,7 @@ package registry
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -193,6 +194,82 @@ func (c *Client) Tags(ctx context.Context, repo string, n int) ([]string, error)
 	return tags, err
 }
 
+// AllTags 按 Link 头翻页列出全部标签（最多 max 个）。
+func (c *Client) AllTags(ctx context.Context, repo string, max int) ([]string, error) {
+	var all []string
+	path := fmt.Sprintf("/v2/%s/tags/list?n=1000", repo)
+	for path != "" && len(all) < max {
+		var page struct {
+			Tags []string `json:"tags"`
+		}
+		var next string
+		err := download.Retry(ctx, func() error {
+			resp, err := c.do(ctx, http.MethodGet, repo, path, nil)
+			if err != nil {
+				return err
+			}
+			defer resp.Body.Close()
+			next = nextLink(resp.Header.Get("Link"))
+			return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&page)
+		})
+		if err != nil {
+			return all, err
+		}
+		all = append(all, page.Tags...)
+		path = next
+	}
+	return all, nil
+}
+
+// Digest 用 HEAD 读取清单摘要（Docker-Content-Digest 头；不支持 HEAD 或没有返回摘要时下载清单计算）。
+func (c *Client) Digest(ctx context.Context, repo, ref string) (string, error) {
+	accept := http.Header{"Accept": {strings.Join([]string{MediaOCIManifest, MediaDockerManifest, MediaOCIIndex, MediaDockerList}, ", ")}}
+	path := fmt.Sprintf("/v2/%s/manifests/%s", repo, ref)
+	var digest string
+	err := download.Retry(ctx, func() error {
+		resp, err := c.do(ctx, http.MethodHead, repo, path, accept)
+		var he *download.HTTPError
+		if errors.As(err, &he) && he.Status == http.StatusMethodNotAllowed {
+			resp, err = nil, nil
+		}
+		if err != nil {
+			return err
+		}
+		if resp != nil {
+			resp.Body.Close()
+			if digest = resp.Header.Get("Docker-Content-Digest"); ValidDigest(digest) {
+				return nil
+			}
+		}
+		resp, err = c.do(ctx, http.MethodGet, repo, path, accept)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+		if err != nil {
+			return err
+		}
+		digest = fmt.Sprintf("sha256:%x", sha256.Sum256(b))
+		return nil
+	})
+	return digest, err
+}
+
+// Delete 按摘要删除清单。仓库需要支持删除（registry:2 需开启 REGISTRY_STORAGE_DELETE_ENABLED，Harbor 支持）；
+// 指向同一摘要的所有标签会一起删除。
+func (c *Client) Delete(ctx context.Context, repo, digest string) error {
+	if !ValidDigest(digest) {
+		return fmt.Errorf("摘要不合法：%q", digest)
+	}
+	resp, err := c.do(ctx, http.MethodDelete, "repository:"+repo+":pull,push,delete", fmt.Sprintf("/v2/%s/manifests/%s", repo, digest), nil)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
 // catalogScope 作为 do 的 repo 参数时表示列目录（/v2/_catalog），换 token 时使用对应的 scope。
 const catalogScope = "registry:catalog:*"
 
@@ -263,7 +340,7 @@ func (c *Client) do(ctx context.Context, method, repo, path string, hdr http.Hea
 			return nil, err
 		}
 		switch {
-		case resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent:
+		case resp.StatusCode >= 200 && resp.StatusCode < 300: // 200 / 206；删除返回 202
 			return resp, nil
 		case resp.StatusCode == http.StatusUnauthorized && try == 0:
 			challenge := resp.Header.Get("WWW-Authenticate")
@@ -330,8 +407,8 @@ func (c *Client) authenticate(ctx context.Context, repo, challenge string) error
 		q.Set("service", s)
 	}
 	scope := "repository:" + repo + ":pull"
-	if repo == catalogScope {
-		scope = catalogScope
+	if repo == catalogScope || strings.HasPrefix(repo, "repository:") { // 完整的 scope（列目录、删除）
+		scope = repo
 	}
 	q.Set("scope", scope)
 	realm.RawQuery = q.Encode()

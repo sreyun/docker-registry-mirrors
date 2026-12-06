@@ -19,21 +19,30 @@ const (
 	StatusSucceeded = "succeeded"
 	StatusFailed    = "failed"
 	StatusCanceled  = "canceled"
+	StatusPending   = "pending"  // 等待管理员审批（同步策略）
+	StatusRejected  = "rejected" // 管理员拒绝
 )
+
+// active 表示任务还没有结束（排队、运行、待审批）。
+func active(status string) bool {
+	return status == StatusQueued || status == StatusRunning || status == StatusPending
+}
 
 // Job 是一次同步任务（对应 GitHub 上的一个 Issue）。
 type Job struct {
-	ID        int        `json:"id"`
-	Kind      string     `json:"kind"`  // image | hf | file
-	Input     string     `json:"input"` // 每行一项（已规范化的写法）
-	MultiArch bool       `json:"multi_arch"`
-	Status    string     `json:"status"`
-	Created   time.Time  `json:"created_at"`
-	Started   *time.Time `json:"started_at,omitempty"`
-	Finished  *time.Time `json:"finished_at,omitempty"`
-	Items     []string   `json:"items,omitempty"` // 校验通过、实际同步的条目（prepare 的输出）
-	Origin    string     `json:"origin"`          // 提交时访问本服务的地址，用于生成结果里的链接
-	Requester string     `json:"requester,omitempty"`
+	ID        int          `json:"id"`
+	Kind      string       `json:"kind"`  // image | hf | file
+	Input     string       `json:"input"` // 每行一项（已规范化的写法）
+	MultiArch bool         `json:"multi_arch"`
+	Status    string       `json:"status"`
+	Created   time.Time    `json:"created_at"`
+	Started   *time.Time   `json:"started_at,omitempty"`
+	Finished  *time.Time   `json:"finished_at,omitempty"`
+	Items     []string     `json:"items,omitempty"` // 校验通过、实际同步的条目（prepare 的输出）
+	Origin    string       `json:"origin"`          // 提交时访问本服务的地址，用于生成结果里的链接
+	Requester string       `json:"requester,omitempty"`
+	Note      string       `json:"note,omitempty"`    // 审批记录等
+	Results   []ItemResult `json:"results,omitempty"` // 每一项的结构化结果（同步脚本写出）
 }
 
 // Store 把任务保存在 <DATA_DIR>/jobs/<id>/ 下：job.json、report.md（结果）、log（运行日志）。
@@ -84,7 +93,9 @@ func (s *Store) Create(j *Job) error {
 	s.mu.Lock()
 	j.ID = s.next
 	s.next++
-	j.Status = StatusQueued
+	if j.Status != StatusPending {
+		j.Status = StatusQueued
+	}
 	j.Created = time.Now().UTC()
 	stored := *j // 保存副本：worker 修改的是 store 里的这一份，调用方手里的 j 不会被并发修改
 	s.jobs[j.ID] = &stored
@@ -190,7 +201,7 @@ func (s *Store) prune() {
 	s.mu.Lock()
 	var done []int
 	for id, j := range s.jobs {
-		if j.Status != StatusQueued && j.Status != StatusRunning {
+		if !active(j.Status) {
 			done = append(done, id)
 		}
 	}

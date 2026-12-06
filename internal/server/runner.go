@@ -34,10 +34,11 @@ var kinds = map[string]kindSpec{
 
 // Runner 按顺序执行排队的任务（WORKERS 个并发）。
 type Runner struct {
-	cfg     *Config
-	store   *Store
-	targets *targetStore
-	queue   chan int
+	cfg      *Config
+	store    *Store
+	targets  *targetStore
+	settings *settingsStore // 同步策略的大小上限、漏洞扫描等（可为 nil）
+	queue    chan int
 
 	authDir string // DOCKER_CONFIG：skopeo / oras 登录各目标仓库的凭据
 	regConf string // containers registries.conf：内网仓库允许 HTTP、Docker Hub 镜像源
@@ -116,10 +117,10 @@ func (r *Runner) Cancel(id int) error {
 	if !ok {
 		return errors.New("任务不存在")
 	}
-	if j.Status == StatusQueued {
+	if j.Status == StatusQueued || j.Status == StatusPending {
 		// 检查与修改在同一把锁内完成：worker 可能恰好在此时开始执行这个任务
 		now := time.Now().UTC()
-		done, err := r.store.UpdateIf(id, func(j *Job) bool { return j.Status == StatusQueued },
+		done, err := r.store.UpdateIf(id, func(j *Job) bool { return j.Status == StatusQueued || j.Status == StatusPending },
 			func(j *Job) { j.Status = StatusCanceled; j.Finished = &now })
 		if err != nil || done {
 			return err
@@ -169,7 +170,7 @@ func (r *Runner) run(ctx context.Context, id int) {
 	if !started {
 		return // 刚刚被取消
 	}
-	for _, f := range []string{"output", "report.md"} { // 重启后重新执行：清掉上次的输出
+	for _, f := range []string{"output", "report.md", "results.jsonl"} { // 重启后重新执行：清掉上次的输出
 		_ = os.Remove(filepath.Join(dir, f))
 	}
 	// 每个任务单独的临时目录：取消 / 超时会直接结束脚本（来不及清理），由这里统一删除
@@ -188,7 +189,7 @@ func (r *Runner) run(ctx context.Context, id int) {
 	defer logf.Close()
 	fmt.Fprintf(logf, "== 任务 #%d 开始：%s %s ==\n", id, spec.label, now.Local().Format("2006-01-02 15:04:05"))
 
-	status, items := r.execute(jctx, &j, spec, dir, logf)
+	status, items, results := r.execute(jctx, &j, spec, dir, logf)
 	r.mu.Lock()
 	userCanceled := r.canceled[id]
 	r.mu.Unlock()
@@ -209,21 +210,35 @@ func (r *Runner) run(ctx context.Context, id int) {
 		if items != nil {
 			j.Items = items
 		}
+		j.Results = results
 	})
 	if r.OnDone != nil && final != nil {
 		r.OnDone(*final)
 	}
 }
 
-// execute 依次运行 prepare（校验、上游检查）与 sync，返回最终状态与实际同步的条目。
-func (r *Runner) execute(ctx context.Context, j *Job, spec kindSpec, dir string, logw io.Writer) (string, []string) {
+// execute 依次运行 prepare（校验、上游检查）、sync 与漏洞扫描，返回最终状态、实际同步的条目与每项的结果。
+func (r *Runner) execute(ctx context.Context, j *Job, spec kindSpec, dir string, logw io.Writer) (string, []string, []ItemResult) {
+	status, items, primary := r.sync(ctx, j, spec, dir, logw)
+	results, err := readResults(filepath.Join(dir, "results.jsonl"))
+	if err != nil {
+		fmt.Fprintf(logw, "读取结构化结果失败：%v\n", err)
+	}
+	if sc := r.settings.Get().Scan; sc.Enabled && ctx.Err() == nil && primary != nil {
+		r.scanResults(ctx, j, dir, *primary, results, sc, logw)
+	}
+	return status, items, results
+}
+
+// sync 运行同步脚本；返回状态、条目与本次使用的主目标。
+func (r *Runner) sync(ctx context.Context, j *Job, spec kindSpec, dir string, logw io.Writer) (string, []string, *targets.Target) {
 	script := filepath.Join(r.cfg.ScriptsDir, spec.script)
 	// 目标仓库以任务开始时的配置为准：登录、准备 Harbor 项目，并写出本次任务用的配置快照
 	set := r.targets.Get()
 	primary, ok := set.Primary()
 	if !ok {
 		r.note(dir, "还没有配置目标仓库：请在网页「目标仓库」页面添加后重新同步。")
-		return StatusFailed, nil
+		return StatusFailed, nil, nil
 	}
 	r.prepareTargets(ctx, set, logw)
 	// 快照里补上推算出的客户端地址（compose 内部服务名 → 浏览器访问的主机名），结果里给出的拉取地址才可用
@@ -239,29 +254,29 @@ func (r *Runner) execute(ctx context.Context, j *Job, spec kindSpec, dir string,
 	snap := filepath.Join(r.cfg.DataDir, "run", fmt.Sprintf("targets-%d.json", j.ID))
 	if err := set.Save(snap); err != nil {
 		r.note(dir, "写入目标仓库配置失败："+err.Error())
-		return StatusFailed, nil
+		return StatusFailed, nil, nil
 	}
 	defer os.Remove(snap)
 	env := r.env(j, dir, primary, snap)
 	if err := r.script(ctx, script, "prepare", append(env, spec.inputVar+"="+j.Input), dir, logw); err != nil {
 		r.note(dir, "校验阶段出错："+err.Error()+"，详见运行日志。")
-		return StatusFailed, nil
+		return StatusFailed, nil, nil
 	}
 	out, err := parseOutputs(filepath.Join(dir, "output"))
 	if err != nil {
 		r.note(dir, "读取校验结果失败："+err.Error())
-		return StatusFailed, nil
+		return StatusFailed, nil, nil
 	}
 	if out["allowed"] != "true" { // 输入无效或上游不存在：原因已写进结果
-		return StatusFailed, []string{}
+		return StatusFailed, []string{}, nil
 	}
 	list := out[spec.outKey]
 	items := strings.Split(strings.TrimSpace(list), "\n")
 	if err := r.script(ctx, script, "sync", append(env, spec.listVar+"="+list), dir, logw); err != nil {
 		r.note(dir, "")
-		return StatusFailed, items
+		return StatusFailed, items, &primary
 	}
-	return StatusSucceeded, items
+	return StatusSucceeded, items, &primary
 }
 
 // note 结果为空时（脚本异常退出）补一句说明，保证任务页面有内容可看。
@@ -359,7 +374,18 @@ func (r *Runner) env(j *Job, dir string, primary targets.Target, snap string) []
 		"XDG_CONFIG_HOME="+filepath.Join(r.cfg.DataDir, "config"),
 		"TMPDIR="+r.jobTmp(j.ID), // 模型等大文件落在数据卷上，任务结束后整个删除
 		"MULTI_ARCH="+multi,
+		"RESULTS_FILE="+filepath.Join(dir, "results.jsonl"),
 	)
+	// 同步策略：单项大小上限（同步脚本在下载 / 复制前检查）；漏洞扫描设置：是否复制签名
+	st := r.settings.Get()
+	for k, gb := range map[string]float64{"MAX_IMAGE_BYTES": st.Policy.MaxImageGB, "MAX_FILE_BYTES": st.Policy.MaxFileGB, "MAX_HF_BYTES": st.Policy.MaxHFGB} {
+		if gb > 0 {
+			env = append(env, fmt.Sprintf("%s=%d", k, int64(gb*(1<<30))))
+		}
+	}
+	if st.Scan.Signatures {
+		env = append(env, "COPY_SIGNATURES=true")
+	}
 	if v := os.Getenv("HF_ENDPOINT"); v != "" {
 		env = append(env, "HF_ENDPOINT_SYNC="+strings.TrimSuffix(v, "/"))
 	}

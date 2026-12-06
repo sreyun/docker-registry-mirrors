@@ -17,6 +17,8 @@ source "$(dirname "$0")/common.sh"
 
 MAX_MODELS=3
 MAX_BYTES=$(( ${HF_MAX_GB:-40} * 1024 * 1024 * 1024 ))
+# 私有化部署的同步策略（网页「设置」）可以另外设置上限
+if [[ ${MAX_HF_BYTES:-} =~ ^[0-9]+$ ]] && [ "$MAX_HF_BYTES" -gt 0 ]; then MAX_BYTES=$MAX_HF_BYTES; fi
 MODELPACK_TYPE=application/vnd.cncf.model.manifest.v1+json # CNCF ModelPack 清单的 artifactType
 NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'
 REV_RE='^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$'
@@ -86,7 +88,9 @@ sync() {
 
     # 文件列表、大小上限、受限模型判断由 swr-mirror（internal/hfsource）完成
     if ! swr-mirror modelpack plan "$name" "$rev" "$MAX_BYTES" > "$tmp/plan" 2> "$tmp/err"; then
-      report+="### ❌ \`$name@$rev\`"$'\n'"$(clean "$(sed 's/^错误：//' "$tmp/err" | tail -1)")"$'\n\n'
+      err=$(clean "$(sed 's/^错误：//' "$tmp/err" | tail -1)")
+      report+="### ❌ \`$name@$rev\`"$'\n'"$err"$'\n\n'
+      result fail "$m" hf "" "" 0 "$err"
       fail=$((fail + 1)); echo "::endgroup::"; continue
     fi
     commit=$(awk -F'\t' '$1=="commit"{print $2}' "$tmp/plan")
@@ -141,6 +145,7 @@ sync() {
       fi
       if [ -n "$err" ]; then
         report+="### ❌ \`$name@$rev\`"$'\n'"$err（已推送的文件会保留，评论 \`/retry\` 可续传）"$'\n\n'
+        result fail "$m" hf "" "" "$total" "$err"
         fail=$((fail + 1)); echo "::endgroup::"; continue
       fi
       status="同步完成（$nfiles 个文件，复用已有 $reused 个）"
@@ -156,6 +161,7 @@ sync() {
     extra=$(extra_copy "$R:$commit" "$repo:$commit")
     [ "$rev" = "$commit" ] || extra_copy "$R:$commit" "$repo:$rev" > /dev/null || true
     short=${name#*/}
+    result ok "$m" hf "$R:$rev" "$(oras manifest fetch "${ORAS_T[@]}" --descriptor "$R:$commit" 2>/dev/null | jq -r '.digest // empty')" "$total"
     local arg=$name; [ "$rev" = main ] || arg="$name@$rev"
     report+="$(cat <<EOF
 ### ✅ \`huggingface.co/$arg\`

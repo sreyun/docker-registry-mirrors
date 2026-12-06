@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sreyun/docker-registry-mirrors/internal/names"
@@ -33,12 +34,22 @@ const (
 
 // Server 提供 Web 页面与 HTTP API。
 type Server struct {
-	cfg     *Config
-	store   *Store
-	targets *targetStore
-	runner  *Runner
-	catalog *catalog
-	mux     *http.ServeMux
+	cfg       *Config
+	store     *Store
+	targets   *targetStore
+	settings  *settingsStore
+	subs      *subsStore
+	runner    *Runner
+	catalog   *catalog
+	metrics   *metrics
+	notifier  *notifier
+	subRunner *subRunner
+	storage   storageCache
+	mux       *http.ServeMux
+	ctx       context.Context // 服务的生命周期（订阅检查等后台任务使用）
+
+	originMu   sync.Mutex
+	lastOrigin string // 最近一次网页 / 命令行访问的地址：订阅创建的任务用它生成结果里的链接
 }
 
 // New 初始化数据目录、管理令牌与任务队列。
@@ -57,14 +68,45 @@ func New(cfg *Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	settings, err := openSettings(filepath.Join(cfg.DataDir, "settings.json"))
+	if err != nil {
+		return nil, err
+	}
+	subs, err := openSubs(filepath.Join(cfg.DataDir, "subscriptions.json"))
+	if err != nil {
+		return nil, err
+	}
 	runner, err := NewRunner(cfg, store, ts)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, store: store, targets: ts, runner: runner, catalog: &catalog{cfg: cfg, store: store, targets: ts}, mux: http.NewServeMux()}
-	runner.OnDone = func(Job) { s.catalog.Invalidate() }
+	runner.settings = settings
+	m := newMetrics()
+	s := &Server{cfg: cfg, store: store, targets: ts, settings: settings, subs: subs, runner: runner,
+		catalog: &catalog{cfg: cfg, store: store, targets: ts}, metrics: m, notifier: newNotifier(settings, m),
+		mux: http.NewServeMux(), ctx: context.Background()}
+	s.subRunner = &subRunner{s: s, running: map[string]bool{}}
+	runner.OnDone = s.jobDone
 	s.routes()
 	return s, nil
+}
+
+// jobDone：任务结束后刷新清单、记录指标、发送通知。
+func (s *Server) jobDone(j Job) {
+	s.catalog.Invalidate()
+	s.metrics.jobDone(j)
+	switch j.Status {
+	case StatusSucceeded:
+		s.notifier.emit(jobMessage(EventSucceeded, j))
+	case StatusFailed:
+		s.notifier.emit(jobMessage(EventFailed, j))
+	}
+	for _, r := range j.Results {
+		if r.Scan != nil && r.Scan.Warn {
+			s.notifier.emit(jobMessage(EventVuln, j))
+			break
+		}
+	}
 }
 
 // ensureToken：没有配置 ADMIN_TOKEN 时生成一个，保存在数据目录（只提示位置，不打印到日志）。
@@ -94,7 +136,9 @@ func (s *Server) Handler() http.Handler { return s.mux }
 
 // Run 启动任务队列与 HTTP 服务，ctx 结束时优雅退出（运行中的任务下次启动时重新执行）。
 func (s *Server) Run(ctx context.Context) error {
+	s.ctx = ctx
 	s.runner.Start(ctx)
+	go s.subRunner.loop(ctx)
 	srv := &http.Server{Addr: s.cfg.Listen, Handler: s.mux, ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
@@ -124,6 +168,23 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/jobs/{id}/log", s.read(s.handleLog))
 	m.HandleFunc("POST /api/jobs/{id}/retry", s.write(s.handleRetry))
 	m.HandleFunc("POST /api/jobs/{id}/cancel", s.write(s.handleCancel))
+	m.HandleFunc("POST /api/jobs/{id}/approve", s.admin(s.handleApprove))
+	m.HandleFunc("POST /api/jobs/{id}/reject", s.admin(s.handleReject))
+	m.HandleFunc("GET /api/jobs/{id}/files/{name}", s.read(s.handleJobFile))
+	m.HandleFunc("POST /api/extract", s.read(s.handleExtract))
+	m.HandleFunc("GET /api/storage", s.read(s.handleStorage))
+	m.HandleFunc("POST /api/catalog/delete", s.admin(s.handleDeleteCatalog))
+	m.HandleFunc("GET /api/settings", s.admin(s.handleGetSettings))
+	m.HandleFunc("PUT /api/settings", s.admin(s.handlePutSettings))
+	m.HandleFunc("POST /api/settings/notify/test", s.admin(s.handleTestNotify))
+	m.HandleFunc("POST /api/settings/policy/check", s.admin(s.handleCheckPolicy))
+	m.HandleFunc("GET /api/subscriptions", s.read(s.handleListSubs))
+	m.HandleFunc("POST /api/subscriptions", s.admin(s.handleSaveSub))
+	m.HandleFunc("POST /api/subscriptions/preview", s.admin(s.handlePreviewSub))
+	m.HandleFunc("PUT /api/subscriptions/{id}", s.admin(s.handleSaveSub))
+	m.HandleFunc("DELETE /api/subscriptions/{id}", s.admin(s.handleDeleteSub))
+	m.HandleFunc("POST /api/subscriptions/{id}/run", s.admin(s.handleRunSub))
+	m.HandleFunc("GET /metrics", s.read(s.handleMetrics))
 	m.HandleFunc("GET /api/index.json", s.read(s.handleIndex))
 	m.HandleFunc("GET /api/targets", s.admin(s.handleListTargets))
 	m.HandleFunc("POST /api/targets", s.admin(s.handleSaveTarget))
@@ -162,6 +223,17 @@ func tokenEqual(got, want string) bool {
 
 func (s *Server) isAdmin(r *http.Request) bool { return tokenEqual(requestToken(r), s.cfg.AdminToken) }
 
+// role 返回请求的身份：admin（管理令牌）、submitter（提交令牌）或 viewer。
+func (s *Server) role(r *http.Request) string {
+	switch {
+	case s.isAdmin(r):
+		return "admin"
+	case s.authorized(r):
+		return "submitter"
+	}
+	return "viewer"
+}
+
 // authorized：管理令牌或提交令牌。
 func (s *Server) authorized(r *http.Request) bool {
 	return s.isAdmin(r) || tokenEqual(requestToken(r), s.cfg.SubmitToken)
@@ -186,7 +258,7 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 			if s.authorized(r) { // 提交令牌：身份有效但权限不足
 				status = http.StatusForbidden
 			}
-			writeErr(w, status, "管理目标仓库需要管理令牌（ADMIN_TOKEN）")
+			writeErr(w, status, "这个操作需要管理令牌（ADMIN_TOKEN）")
 			return
 		}
 		h(w, r)
@@ -221,7 +293,13 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"downloads": dl,
 		"targets":   []map[string]any{},
 		"admin":     s.isAdmin(r),
+		"role":      s.role(r),
+		"scanner":   s.runner.scannerVersion(),
 	}
+	if requestToken(r) != "" && s.role(r) == "viewer" {
+		out["token_invalid"] = true
+	}
+	s.rememberOrigin(r)
 	if !s.cfg.ReadAuth || s.authorized(r) { // READ_AUTH 时不向未授权的访问者展示目标仓库列表
 		out["targets"] = s.targetSummary(r.Host)
 	}
@@ -284,17 +362,68 @@ func (s *Server) handleCreateJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	multi := req.MultiArch == nil || *req.MultiArch
-	var created []jobView
-	for _, kind := range order {
-		j := &Job{Kind: kind, Input: strings.Join(groups[kind], "\n"), MultiArch: multi,
-			Origin: s.origin(r), Requester: clientIP(r)}
-		if err := s.submit(j); err != nil {
-			writeErr(w, http.StatusServiceUnavailable, err.Error())
-			return
-		}
-		created = append(created, s.view(*j, false))
+	s.rememberOrigin(r)
+	jobs, denied, err := s.createJobs(groups, order, submitOpts{origin: s.origin(r), requester: clientIP(r), multi: multi, admin: s.isAdmin(r)})
+	skipped = append(skipped, denied...)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	if len(jobs) == 0 {
+		writeErr(w, http.StatusForbidden, "没有可同步的内容："+strings.Join(skipped, "；"))
+		return
+	}
+	created := make([]jobView, len(jobs))
+	for i, j := range jobs {
+		created[i] = s.view(j, false)
 	}
 	writeJSON(w, map[string]any{"jobs": created, "skipped": skipped}, http.StatusCreated)
+}
+
+type submitOpts struct {
+	origin, requester string
+	multi             bool
+	admin             bool // 管理令牌提交（或订阅）：不需要审批
+}
+
+// createJobs 按同步策略处理每一项：禁止的跳过并说明原因，需要审批的单独建待审批任务，其余直接排队。
+func (s *Server) createJobs(groups map[string][]string, order []string, o submitOpts) (created []Job, skipped []string, err error) {
+	pol := s.settings.Get().Policy
+	for _, kind := range order {
+		var run, wait []string
+		for _, t := range groups[kind] {
+			act, rule := pol.Decide(t)
+			switch {
+			case act == actDeny:
+				msg := "同步策略不允许"
+				if rule != "" {
+					msg += "（规则 " + rule + "）"
+				}
+				skipped = append(skipped, fmt.Sprintf("%s：%s", clip(t, 100), msg))
+			case !o.admin && (act == actApprove || pol.ApproveSubmit):
+				wait = append(wait, t)
+			default:
+				run = append(run, t)
+			}
+		}
+		for _, part := range []struct {
+			items   []string
+			pending bool
+		}{{run, false}, {wait, true}} {
+			if len(part.items) == 0 {
+				continue
+			}
+			j := &Job{Kind: kind, Input: strings.Join(part.items, "\n"), MultiArch: o.multi, Origin: o.origin, Requester: o.requester}
+			if part.pending {
+				j.Status = StatusPending
+			}
+			if err := s.submit(j); err != nil {
+				return created, skipped, err
+			}
+			created = append(created, *j)
+		}
+	}
+	return created, skipped, nil
 }
 
 func (s *Server) submit(j *Job) error {
@@ -302,7 +431,102 @@ func (s *Server) submit(j *Job) error {
 		return err
 	}
 	log.Printf("任务 #%d：%s %s（来自 %s）", j.ID, j.Kind, strings.ReplaceAll(j.Input, "\n", ", "), j.Requester)
+	if j.Status == StatusPending {
+		s.notifier.emit(jobMessage(EventApproval, *j))
+		return nil
+	}
 	return s.runner.Enqueue(j.ID)
+}
+
+// handleApprove 批准待审批的任务。
+func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
+	j, ok := s.jobFromPath(w, r)
+	if !ok {
+		return
+	}
+	note := "管理员已于 " + time.Now().Format("2006-01-02 15:04") + " 批准"
+	done, err := s.store.UpdateIf(j.ID, func(j *Job) bool { return j.Status == StatusPending },
+		func(j *Job) { j.Status = StatusQueued; j.Note = note })
+	if err != nil || !done {
+		writeErr(w, http.StatusConflict, "任务不在待审批状态")
+		return
+	}
+	if err := s.runner.Enqueue(j.ID); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// handleReject 拒绝待审批的任务。
+func (s *Server) handleReject(w http.ResponseWriter, r *http.Request) {
+	j, ok := s.jobFromPath(w, r)
+	if !ok {
+		return
+	}
+	now := time.Now().UTC()
+	note := "管理员已于 " + now.Local().Format("2006-01-02 15:04") + " 拒绝"
+	done, err := s.store.UpdateIf(j.ID, func(j *Job) bool { return j.Status == StatusPending },
+		func(j *Job) { j.Status = StatusRejected; j.Finished = &now; j.Note = note })
+	if err != nil || !done {
+		writeErr(w, http.StatusConflict, "任务不在待审批状态")
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+var jobFileRE = regexp.MustCompile(`^(scan-[0-9]+\.json|sbom-[0-9]+\.cdx\.json)$`)
+
+// handleJobFile 下载任务的扫描报告与 SBOM。
+func (s *Server) handleJobFile(w http.ResponseWriter, r *http.Request) {
+	j, ok := s.jobFromPath(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	if !jobFileRE.MatchString(name) {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := os.Open(filepath.Join(s.store.Dir(j.ID), name))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="job-%d-%s"`, j.ID, name))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, name, st.ModTime(), f)
+}
+
+// rememberOrigin 记下访问地址（没有设置 PUBLIC_URL 时，订阅创建的任务用它生成链接）。
+func (s *Server) rememberOrigin(r *http.Request) {
+	o := s.origin(r)
+	s.originMu.Lock()
+	s.lastOrigin = o
+	s.originMu.Unlock()
+}
+
+// baseOrigin 返回本服务的对外地址：PUBLIC_URL、最近一次访问的地址或本机监听地址。
+func (s *Server) baseOrigin() string {
+	if s.cfg.PublicURL != "" {
+		return s.cfg.PublicURL
+	}
+	s.originMu.Lock()
+	defer s.originMu.Unlock()
+	if s.lastOrigin != "" {
+		return s.lastOrigin
+	}
+	if strings.HasPrefix(s.cfg.Listen, ":") {
+		return "http://localhost" + s.cfg.Listen
+	}
+	return "http://" + s.cfg.Listen
 }
 
 // splitInput 与同步脚本一样按空白、逗号、分号分隔，# 之后是注释；按类别分组并规范化。
@@ -368,7 +592,7 @@ func (s *Server) handleLog(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	done := j.Status != StatusQueued && j.Status != StatusRunning
+	done := !active(j.Status)
 	writeJSON(w, map[string]any{"text": string(b), "offset": next, "done": done, "status": j.Status})
 }
 
@@ -377,17 +601,26 @@ func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if old.Status == StatusQueued || old.Status == StatusRunning {
+	if active(old.Status) {
 		writeErr(w, http.StatusConflict, "任务还没有结束")
 		return
 	}
-	j := &Job{Kind: old.Kind, Input: old.Input, MultiArch: old.MultiArch,
-		Origin: s.origin(r), Requester: clientIP(r)}
-	if err := s.submit(j); err != nil {
+	// 重新同步同样经过同步策略（策略可能已经修改）
+	jobs, skipped, err := s.createJobs(map[string][]string{old.Kind: strings.Split(old.Input, "\n")}, []string{old.Kind},
+		submitOpts{origin: s.origin(r), requester: clientIP(r), multi: old.MultiArch, admin: s.isAdmin(r)})
+	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	writeJSON(w, map[string]any{"jobs": []jobView{s.view(*j, false)}}, http.StatusCreated)
+	if len(jobs) == 0 {
+		writeErr(w, http.StatusForbidden, strings.Join(skipped, "；"))
+		return
+	}
+	views := make([]jobView, len(jobs))
+	for i, j := range jobs {
+		views[i] = s.view(j, false)
+	}
+	writeJSON(w, map[string]any{"jobs": views, "skipped": skipped}, http.StatusCreated)
 }
 
 func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {

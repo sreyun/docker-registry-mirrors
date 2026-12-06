@@ -172,6 +172,115 @@ jobs:
           cat miss.txt
           grep -q '上游不存在' miss.txt
 
+      - name: 同步策略、审批、漏洞扫描、通知
+        run: |
+          api() { curl -fsS -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' "$@"; }
+          sub() { curl -fsS -H "Authorization: Bearer $SWR_MIRROR_TOKEN" -H 'Content-Type: application/json' "$@"; }
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          wait_job() { for i in $(seq 300); do s=$(curl -fsS "http://localhost:8080/api/jobs/$1" | jq -r .status); case $s in succeeded|failed|canceled|rejected) break ;; esac; sleep 2; done; echo "$s"; }
+          # 只保留自带仓库（前面的步骤加了另外两个目标）
+          for id in $(api http://localhost:8080/api/targets | jq -r '.targets[] | select(.registry != "registry:5000") | .id'); do
+            api -X DELETE "http://localhost:8080/api/targets/$id" > /dev/null
+          done
+          curl -fsS http://localhost:8080/api/config | jq -e '.mirror == "http://localhost:5000/mirror"'
+
+          # 通知接收端：通用 Webhook，打印签名与内容
+          cat > hook.py <<'EOF'
+          import http.server
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_POST(self):
+                  body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+                  print(self.headers.get("X-Swr-Mirror-Signature"), body, flush=True)
+                  self.send_response(200)
+                  self.end_headers()
+                  self.wfile.write(b"{}")
+          http.server.HTTPServer(("", 8000), H).serve_forever()
+          EOF
+          docker run -d --name hook --network swr-mirror_default -v "$PWD/hook.py:/hook.py:ro" python:3-alpine python /hook.py
+
+          api -X PUT http://localhost:8080/api/settings -d '{
+            "policy": {"allow": ["docker.io/library"], "deny": ["docker.io/library/nginx"], "default": "approve"},
+            "scan": {"enabled": true, "sbom": true, "warn": "HIGH"},
+            "notify": [{"name": "ci", "type": "webhook", "url": "http://hook:8000/", "secret": "ci-hook-secret",
+                        "events": ["succeeded", "failed", "approval", "vuln", "subscription"]}]}' | tee settings.json
+          ! grep -q ci-hook-secret settings.json
+          [ "$(docker compose -f deploy/docker-compose.yml exec -T server stat -c %a /data/settings.json)" = 600 ]
+          hid=$(jq -r '.notify[0].id' settings.json)
+          api -X POST http://localhost:8080/api/settings/notify/test -d "{\"id\":\"$hid\",\"type\":\"webhook\",\"events\":[\"succeeded\"]}"
+
+          # 禁止的跳过；允许的直接同步；其余等待审批（提交令牌不能审批）
+          sub -X POST http://localhost:8080/api/jobs -d '{"input":"nginx:1.27 alpine:3.20 quay.io/prometheus/busybox:latest"}' | tee pol.json
+          jq -e '(.skipped | length) == 1 and (.skipped[0] | contains("nginx"))' pol.json
+          jq -e '.jobs[0].status == "queued" and .jobs[1].status == "pending"' pol.json
+          run=$(jq -r '.jobs[0].id' pol.json); pend=$(jq -r '.jobs[1].id' pol.json)
+          [ "$(code -X POST -H "Authorization: Bearer $SWR_MIRROR_TOKEN" "http://localhost:8080/api/jobs/$pend/approve")" = 403 ]
+          api -X POST "http://localhost:8080/api/jobs/$pend/approve"
+          [ "$(wait_job "$run")" = succeeded ]
+          [ "$(wait_job "$pend")" = succeeded ]
+
+          # 结构化结果：摘要、大小、漏洞扫描与 SBOM
+          curl -fsS "http://localhost:8080/api/jobs/$run" | tee run.json | jq '.results'
+          jq -e '.results[0].ok and (.results[0].digest | startswith("sha256:")) and .results[0].size > 0' run.json
+          jq -e '(.results[0].scan.error // "") == "" and .results[0].scan.report != null and .results[0].scan.sbom != null' run.json
+          jq -r .report run.json | grep -q '漏洞扫描（Trivy）'
+          curl -fsS -o sbom.json "http://localhost:8080/api/jobs/$run/files/$(jq -r '.results[0].scan.sbom' run.json)"
+          jq -e '.bomFormat == "CycloneDX" and (.components | length) > 0' sbom.json
+          curl -fsS -o report.json "http://localhost:8080/api/jobs/$run/files/$(jq -r '.results[0].scan.report' run.json)"
+          jq -e '.ArtifactName | contains("alpine")' report.json
+
+          # 大小上限：超过的不复制
+          api -X PUT http://localhost:8080/api/settings -d '{"policy":{"default":"allow","max_image_gb":0.001},"scan":{"enabled":false}}' > /dev/null
+          id=$(api -X POST http://localhost:8080/api/jobs -d '{"input":"alpine:3.18"}' | jq -r '.jobs[0].id')
+          [ "$(wait_job "$id")" = failed ]
+          curl -fsS "http://localhost:8080/api/jobs/$id" | jq -r .report | grep -q '超过同步策略的上限'
+          ! curl -fsS http://localhost:5000/v2/mirror/docker.io/library/alpine/tags/list | grep -q '"3.18"'
+          api -X PUT http://localhost:8080/api/settings -d '{"policy":{"default":"allow"}}' > /dev/null
+
+          # 通知：待审批、成功、失败都发到了 Webhook，并带签名
+          sleep 5
+          docker logs hook > hook.log 2>&1; cat hook.log
+          grep -q '等待审批' hook.log
+          grep -q '同步成功' hook.log
+          grep -q '同步失败' hook.log
+          grep -q '^sha256=' hook.log
+
+          # 指标与存储用量
+          curl -fsS http://localhost:8080/metrics | tee metrics.txt | grep -E '^swr_mirror_(jobs_finished_total|items_total|scans_total)'
+          grep -q 'swr_mirror_scans_total{result="ok"}' metrics.txt
+          grep -q 'swr_mirror_jobs{status="rejected"}' metrics.txt
+          curl -fsS 'http://localhost:8080/api/storage?refresh=1' | tee storage.json
+          jq -e '.registry_bytes > 1000000 and .registry_total > 0' storage.json
+
+      - name: 订阅（跟踪新版本、清理旧标签）与批量导入
+        run: |
+          api() { curl -fsS -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' "$@"; }
+          # 自带仓库里有 busybox 1.36 与 1.37：只保留最新的 1 个，1.36 被清理
+          curl -fsS http://localhost:5000/v2/mirror/docker.io/library/busybox/tags/list | tee before.json
+          jq -e '.tags | index("1.36") and index("1.37")' before.json
+          api -X POST http://localhost:8080/api/subscriptions/preview -d '{"mode":"track","source":"busybox","match":"1.36,1.37","keep":1,"interval":"1d"}' | tee preview.json
+          jq -e '.tags == ["1.37"]' preview.json
+          sid=$(api -X POST http://localhost:8080/api/subscriptions -d '{"name":"busybox","mode":"track","source":"busybox","match":"1.36,1.37","keep":1,"prune":true,"interval":"1d","multi_arch":true}' | jq -r .id)
+          api -X POST "http://localhost:8080/api/subscriptions/$sid/run" || true # 新订阅也会在一分钟内自动检查
+          for i in $(seq 90); do
+            r=$(curl -fsS http://localhost:8080/api/subscriptions | jq -r ".subscriptions[] | select(.id==\"$sid\") | .last_run // empty")
+            [ -n "$r" ] && break; sleep 2
+          done
+          curl -fsS http://localhost:8080/api/subscriptions | jq ".subscriptions[] | select(.id==\"$sid\")" | tee sub.json
+          jq -e '(.last_error // "") == ""' sub.json
+          jq -r .last_msg sub.json | grep -q '清理 docker.io/library/busybox:1.36'
+          curl -fsS http://localhost:5000/v2/mirror/docker.io/library/busybox/tags/list | tee after.json
+          jq -e '(.tags | index("1.36") | not) and (.tags | index("1.37"))' after.json
+          # 已删除的标签拉不到了；保留的仍可拉取
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/v2/mirror/docker.io/library/busybox/manifests/1.36)" = 404 ]
+          swr-mirror image busybox:1.37
+
+          # 批量导入：从 compose 文件提取镜像并提交
+          printf 'services:\n  a:\n    image: busybox:${TAG:-1.37}\n  b:\n    image: "alpine:3.20"\n  c:\n    image: app:${VERSION}\n' > compose.yaml
+          curl -fsS -H "Authorization: Bearer $SWR_MIRROR_TOKEN" --data-binary @compose.yaml 'http://localhost:8080/api/extract?name=compose.yaml' | tee ex.json
+          jq -e '.images == ["docker.io/library/busybox:1.37","docker.io/library/alpine:3.20"] and (.warnings | length) == 1' ex.json
+          swr-mirror request --wait -f compose.yaml 2>&1 | tee fromfile.txt
+          grep -q 'docker pull localhost:5000/mirror/docker.io/library/alpine:3.20' fromfile.txt
+
       - name: 重启后保留任务记录
         run: |
           docker compose -f deploy/docker-compose.yml restart server

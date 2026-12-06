@@ -53,6 +53,7 @@
 | **在哪里执行** | GitHub Actions | GitHub Actions | 你自己的服务器（可走代理） |
 | **存到哪里** | `swr.cn-east-3.myhuaweicloud.com/sreyun` | 你的华为云 SWR，可同时同步到阿里云 ACR / 腾讯云 TCR / Harbor 等 | 自带的 registry:2，或华为云 / 阿里云 / 腾讯云 / Harbor，可同时多个 |
 | **配置目标仓库** | — | `SYNC_TARGETS` 密钥（JSON），`setup-fork.sh --add-targets` 交互生成 | 网页「目标仓库」页面，支持测试连接 |
+| **团队功能** | — | — | 同步策略与审批、订阅（新版本自动同步）、漏洞扫描与 SBOM、批量导入清单、企业微信 / 钉钉 / 飞书通知、Prometheus 监控 |
 | **需要准备** | 无 | GitHub 账号、华为云 AK/SK | 一台装有 Docker 的服务器 |
 | **说明** | [快速开始](#-快速开始拉取已同步的镜像) | [Fork 部署](#-fork-部署你自己的同步服务) | [私有化部署](#-私有化部署docker-compose) |
 
@@ -421,12 +422,17 @@ docker compose exec server cat /data/admin-token   # 没有设置 ADMIN_TOKEN �
 
 ### 网页
 
-浏览器打开 `http://<服务器>:8080`，右上角填入令牌（管理目标仓库需要管理令牌，只提交同步可以用提交令牌）：
+浏览器打开 `http://<服务器>:8080`，点右上角「登录」填入令牌：管理令牌可以使用全部功能，提交令牌可以提交、重试、取消同步，不登录只能查看（开启 `READ_AUTH` 时查看也需要登录）。
 
-- **同步**：一次可以混合填写镜像、Ollama 模型、HuggingFace 模型和 GitHub Release 地址，按类别分别建任务。同步前同样会检查上游，写错名字时给出建议。
-- **任务**：实时查看运行日志，完成后结果页给出拉取命令；任务可以取消、重新同步，服务重启后未完成的任务会自动续跑。
-- **已同步内容**：按关键字搜索，一键复制获取命令。
-- **客户端**：命令行工具的下载地址与配置方法。
+| 页面 | 用途 |
+|------|------|
+| 工作台 | 进行中 / 待审批 / 近 7 天成功率 / 订阅 / 存储概览；需要处理的事项（待审批可直接批准、失败的任务、出错的订阅、磁盘不足）；快速同步；首次使用的三步引导 |
+| 新建同步 | 混合填写镜像、Ollama 模型、HuggingFace 模型与 GitHub Release 地址，按类别分别建任务；或者拖入 Kubernetes 清单、Helm Chart、compose 文件、Dockerfile 批量导入其中的镜像 |
+| 任务 | 按状态、类型筛选与搜索；详情页有实时日志、每一项的摘要与大小、漏洞扫描结果与 SBOM 下载，可以取消、重新同步、审批 |
+| 已同步内容 | 按类型筛选与搜索，一键复制获取命令；存储用量；管理员可以删除不需要的标签 |
+| 订阅 | 跟踪上游新版本、定时重新同步会变化的标签 |
+| 目标仓库 · 同步策略 · 安全扫描 · 通知与监控 | 管理员配置（只对管理员显示） |
+| 客户端 | 命令行工具的下载地址与配置方法 |
 
 ### 客户端
 
@@ -493,9 +499,54 @@ PUBLIC_URL=https://mirror.example.com
 | `REGISTRY` / `NAMESPACE` / `REGISTRY_*` / `HW_AK` / `EXTRA_*` | 初始目标仓库：只在首次启动时导入，之后在网页「目标仓库」页面管理 |
 | `PUBLIC_URL` | 本服务的对外地址；留空时按访问地址推算 |
 | `WORKERS` / `JOB_TIMEOUT_HOURS` | 并发任务数（默认 2）、单个任务最长时间（默认 6 小时） |
+| `TRIVY_DB_REPOSITORY` / `TRIVY_SKIP_DB_UPDATE` 等 | 漏洞库地址、离线使用；扫描本身在网页「安全扫描」页面开启 |
 | `SERVER_PORT` / `REGISTRY_PORT` | 对外端口，默认 8080 / 5000 |
 
 **目标仓库**：在网页「目标仓库」页面添加华为云、阿里云、腾讯云、Harbor 等仓库，调整顺序决定哪个是主仓库，见[目标仓库](#-目标仓库华为云--阿里云--腾讯云--harbor)。完全不需要自带仓库时，清空 `.env` 中的 `COMPOSE_PROFILES`，并在网页上删除「自带仓库」这个目标。
+
+### 同步策略与审批
+
+在「同步策略」页面配置，对网页、命令行、API 提交的同步都生效：
+
+- **允许 / 禁止规则**：匹配规范化后的名字（如 `docker.io/library/nginx:1.27`、`huggingface.co/Qwen/Qwen3-0.6B`）。`*` 匹配一级路径内的字符，`**` 匹配任意字符；不带通配符时按前缀匹配到路径边界，`docker.io/library` 即全部官方镜像。禁止优先于允许。
+- **不匹配任何规则时**：直接同步、需要审批或禁止。需要审批的同步会建成「待审批」任务，管理员在工作台或任务详情中批准后才开始；也可以设置「用提交令牌提交的同步一律需要审批」。用管理令牌提交的同步不需要审批。
+- **大小上限**：单个镜像（单个架构的压缩大小）、单个文件、单个模型，超过的在下载前就会被拒绝。
+- 页面右侧的「试一试」可以在保存前预览一组名字会被怎么处理。
+
+### 订阅：跟踪新版本与定时同步
+
+在「订阅」页面添加，最短每小时检查一次，结果显示在列表里，有更新时也会发通知：
+
+- **跟踪新版本**：例如镜像仓库 `nginx`、标签规则 `1.27.*`、排除 `*-alpine*`、同步最新的 2 个。每次检查读取上游全部标签，按版本号排序，目标仓库没有的、或与上游摘要不同的才同步。保存前可以「预览」会同步哪些标签。
+- **清理旧标签**（可选）：同时删除目标仓库中符合规则、但不在最新几个之内的标签，作为保留策略。与保留的标签是同一个镜像时跳过；上游没有任何匹配的标签时（多半是规则写错）不清理。
+- **定时同步固定条目**：例如 `nginx:latest`、`huggingface.co/Qwen/Qwen3-0.6B`。镜像每次比较上游与目标仓库的摘要，变化时才同步。
+
+### 安全扫描与签名
+
+在「安全扫描」页面开启（同步服务镜像自带 Trivy）：
+
+- **漏洞扫描**：每次同步完成后按摘要扫描主仓库中的镜像，结果按严重 / 高危 / 中危 / 低危统计，显示在任务详情与「安全扫描」页面；达到设置级别的会发「发现漏洞」通知。扫描在同步之后进行，不会阻止同步。
+- **SBOM**：同时生成 CycloneDX 格式的 SBOM，与完整的漏洞报告一起在任务详情中下载。
+- **复制签名**：同步镜像时一并复制 cosign 的签名、证明与 SBOM（`sha256-<摘要>.sig/.att/.sbom` 标签），下游可以照常用 `cosign verify` 校验。本服务不校验签名。
+- 漏洞库首次扫描时下载到数据卷，需要能访问 mirror.gcr.io；内网可以设置 `TRIVY_DB_REPOSITORY` 指向自己同步的副本，完全离线时设置 `TRIVY_SKIP_DB_UPDATE=true`。
+- 每个任务的结果里都记录了每一项的摘要与大小（`GET /api/jobs/{id}` 的 `results`），便于审计。
+
+### 批量导入
+
+网页「新建同步」切换到「从清单导入」，拖入文件即可；命令行用 `-f`：
+
+```bash
+swr-mirror request --wait -f deploy.yaml -f docker-compose.yml
+helm template my ./chart | swr-mirror request -f -       # Helm Chart 先渲染
+swr-mirror request -f mychart-1.0.0.tgz                  # 或直接读取 Chart 包里的 values.yaml
+```
+
+能识别 Kubernetes 清单与 `helm template` 输出中的 `image:`、Helm values 中的 `image: {registry, repository, tag}`、docker-compose 的 `image:`（`${TAG:-默认值}` 取默认值）、Dockerfile 的 `FROM`、JSON 中的 `"image"`。含模板语法或没有默认值的变量的引用无法确定，会单独列出来。只做文本识别，不执行文件中的任何内容。
+
+### 通知与监控
+
+- **通知**：在「通知与监控」页面添加企业微信、钉钉、飞书群机器人（支持加签）或通用 Webhook（JSON，可选 HMAC 签名 `X-Swr-Mirror-Signature`），按事件订阅：同步失败、同步成功、等待审批、发现漏洞、订阅有更新或出错。Webhook 地址与密钥不回显。
+- **Prometheus**：`GET /metrics`，主要指标有 `swr_mirror_jobs`（按状态）、`swr_mirror_jobs_finished_total`、`swr_mirror_items_total`、`swr_mirror_synced_bytes_total`、`swr_mirror_job_duration_seconds`、`swr_mirror_vulnerabilities_found_total`、`swr_mirror_subscription_runs_total`、`swr_mirror_notify_failures_total`。开启 `READ_AUTH` 时抓取需要带令牌。
 
 ### 升级、备份与清理
 
@@ -503,11 +554,10 @@ PUBLIC_URL=https://mirror.example.com
 docker compose pull && docker compose up -d     # 升级到最新版本（运行中的任务会在重启后续跑）
 ```
 
-- 数据在两个卷中：`swr-mirror_server-data`（任务记录、日志、管理令牌）与 `swr-mirror_registry-data`（自带仓库的全部内容），备份这两个卷即可。
-- 删除不需要的内容：同步服务容器里自带 oras，可以删除标签后回收空间（回收期间先停止同步服务，避免和推送冲突）：
+- 数据在两个卷中：`swr-mirror_server-data`（任务记录、日志、目标仓库与设置、管理令牌、漏洞库）与 `swr-mirror_registry-data`（自带仓库的全部内容），备份这两个卷即可。
+- 删除不需要的内容：管理员在「已同步内容」中选择标签删除（从全部启用的目标仓库删除；华为云 SWR 通过管理接口按标签删除），或者用订阅的「清理旧标签」自动删除。自带仓库删除后需要执行垃圾回收才会释放磁盘空间（回收期间先停止同步服务，避免和推送冲突）：
 
   ```bash
-  docker compose exec server oras manifest delete --plain-http --force registry:5000/mirror/docker.io/library/nginx:1.27
   docker compose stop server
   docker compose exec registry registry garbage-collect --delete-untagged /etc/docker/registry/config.yml
   docker compose start server
@@ -519,11 +569,19 @@ docker compose pull && docker compose up -d     # 升级到最新版本（运行
 
 | 方法与路径 | 说明 |
 |------|------|
-| `GET /api/config` | 客户端拉取用的仓库地址、版本 |
+| `GET /api/config` | 客户端拉取用的仓库地址、版本、当前令牌的身份（`role`） |
 | `POST /api/jobs` | 提交同步，`{"input": "nginx:1.27\nhuggingface.co/Qwen/Qwen3-0.6B", "multi_arch": true}`；按类别拆成多个任务返回 |
 | `GET /api/jobs`、`GET /api/jobs/{id}` | 任务列表；任务详情（含 Markdown 格式的结果） |
 | `GET /api/jobs/{id}/log?offset=N` | 增量读取运行日志 |
 | `POST /api/jobs/{id}/retry`、`POST /api/jobs/{id}/cancel` | 重新同步、取消 |
+| `POST /api/jobs/{id}/approve`、`POST /api/jobs/{id}/reject` | 审批待审批的任务（管理令牌） |
+| `GET /api/jobs/{id}/files/{name}` | 下载漏洞报告（`scan-N.json`）与 SBOM（`sbom-N.cdx.json`） |
+| `POST /api/extract?name=<文件名>` | 从清单 / Chart / compose / Dockerfile 中提取镜像（请求体为文件内容，不创建任务） |
+| `GET /api/subscriptions`、`POST`、`PUT` / `DELETE /api/subscriptions/{id}` | 订阅的增删改查（修改需要管理令牌）；`POST /api/subscriptions/{id}/run` 立即检查，`POST /api/subscriptions/preview` 预览 |
+| `GET` / `PUT /api/settings` | 同步策略、安全扫描、通知设置（管理令牌）；`POST /api/settings/policy/check` 预览策略，`POST /api/settings/notify/test` 发送测试通知 |
+| `POST /api/catalog/delete` | 从全部目标仓库删除已同步内容的标签（管理令牌） |
+| `GET /api/storage` | 存储用量 |
+| `GET /metrics` | Prometheus 指标 |
 | `GET /api/index.json` | 已同步内容清单（与 `images.json` 格式相同） |
 | `GET /api/targets`、`POST /api/targets`、`PUT` / `DELETE /api/targets/{id}` | 目标仓库的增删改查（只接受管理令牌；密码不回显，地址与类型不变时留空表示沿用） |
 | `POST /api/targets/{id}/test`、`POST /api/targets/order` | 测试连接；调整顺序（`{"ids": [...]}`，第一个是主仓库） |
@@ -536,7 +594,7 @@ curl -H "Authorization: Bearer $TOKEN" -d '{"input":"nginx:1.27"}' http://<服�
 ### 安全设计
 
 - 自带仓库拆成两个容器共用一份存储：可写的只在 compose 内部网络可见，对外的 5000 端口只读，局域网内的机器无法往仓库里推送。
-- 两级令牌：管理令牌可以管理目标仓库，提交令牌只能提交同步。同步脚本拿不到任何令牌；仓库密码不经命令行或环境变量传递，只保存在只有服务用户可读（0600）的配置与凭据文件中，接口不回显。
+- 两级令牌：管理令牌可以管理目标仓库、设置、订阅并审批，提交令牌只能提交同步；同步策略可以要求提交令牌的同步经过审批。同步脚本拿不到任何令牌；仓库密码不经命令行或环境变量传递，只保存在只有服务用户可读（0600）的配置与凭据文件中，接口不回显。
 - 修改目标仓库的地址或类型时必须重新填写密码，已保存的密码不会被发往新的地址（包括「测试连接」）。
 - 每个任务使用单独的临时目录，任务结束（包括取消、超时）后删除，服务启动时也会清理残留文件。
 - 输入校验与 GitHub 版相同：只经环境变量传给脚本、严格的正则校验，不会拼进命令。
@@ -624,7 +682,8 @@ curl -H "Authorization: Bearer $TOKEN" -d '{"input":"nginx:1.27"}' http://<服�
 | `.github/scripts/build-index.py` | 生成已同步清单 |
 | `.github/scripts/install-tools.sh` | 安装 skopeo 与 oras（校验 sha256） |
 | `cmd/swr-mirror/` | 命令行工具，以及工作流使用的内部命令（`normalize`、`check`、`swr`、`modelpack`、`manifest-info`、`targets`） |
-| `internal/server` | 私有化同步服务：任务队列、HTTP API、网页 |
+| `internal/server` | 私有化同步服务：任务队列、HTTP API、网页、同步策略与审批、订阅、漏洞扫描、通知与指标 |
+| `internal/extract` | 从 Kubernetes 清单、Helm Chart、docker-compose、Dockerfile 中识别镜像（批量导入） |
 | `internal/targets` | 目标仓库：华为云 / 阿里云 / 腾讯云 / Harbor / 通用仓库的配置、路径布局、登录、Harbor 项目、复制与测试连接 |
 | `Dockerfile`、`deploy/` | 同步服务镜像与 docker compose 部署文件 |
 | `internal/names` | 名称规范化：命令行工具与同步流程共用的唯一实现 |

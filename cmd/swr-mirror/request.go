@@ -3,12 +3,15 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/sreyun/docker-registry-mirrors/internal/extract"
 	"github.com/sreyun/docker-registry-mirrors/internal/names"
 )
 
@@ -18,9 +21,18 @@ func runRequest(args []string) error {
 	noCheck := f.Bool("no-check", false, "不检查上游是否存在")
 	wait := f.Bool("wait", false, "私有化同步服务：等待同步完成并显示结果")
 	amd64 := f.Bool("amd64-only", false, "私有化同步服务：镜像只同步 linux/amd64（适合超大镜像）")
+	var files multiFlag
+	f.Var(&files, "f", "从文件提取镜像：Kubernetes 清单、Helm Chart（.tgz / values.yaml / helm template 输出）、docker-compose、Dockerfile；- 表示标准输入，可重复")
 	pos, err := f.parse(args)
 	if err != nil {
 		return err
+	}
+	for _, path := range files {
+		imgs, err := imagesFromFile(path)
+		if err != nil {
+			return err
+		}
+		pos = append(pos, imgs...)
 	}
 	if len(pos) == 0 {
 		f.Usage()
@@ -77,6 +89,32 @@ func runRequest(args []string) error {
 	}
 	fmt.Fprintln(os.Stderr, "提交 Issue 后会自动同步，完成时机器人会在 Issue 里回复。")
 	return nil
+}
+
+// imagesFromFile 从清单文件中提取镜像（internal/extract），并把无法确定的引用提示出来。
+func imagesFromFile(path string) ([]string, error) {
+	var data []byte
+	var err error
+	if path == "-" {
+		data, err = io.ReadAll(io.LimitReader(os.Stdin, 64<<20))
+	} else {
+		data, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	res, err := extract.Extract(filepath.Base(path), data)
+	if err != nil {
+		return nil, fmt.Errorf("%s：%w", path, err)
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintln(os.Stderr, "提示：", w)
+	}
+	if len(res.Images) == 0 {
+		return nil, fmt.Errorf("%s 中没有找到镜像", path)
+	}
+	fmt.Fprintf(os.Stderr, "从 %s 找到 %d 个镜像：\n  %s\n", path, len(res.Images), strings.Join(res.Images, "\n  "))
+	return res.Images, nil
 }
 
 // classify 返回输入对应的 Issue 模板与标题。
