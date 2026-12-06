@@ -104,7 +104,7 @@ jobs:
           export GITHUB_EVENT_NAME=workflow_dispatch GITHUB_STEP_SUMMARY=$PWD/summary.md
           : > summary.md
           SYNC_TARGETS='[{"name":"主仓库","registry":"http://localhost:5000","namespace":"gh"},{"name":"压平副本","registry":"http://localhost:5000","namespace":"ghflat","layout":"flat"}]' \
-            IMAGES='docker.io/library/busybox:1.37 docker.io/library/alpine:3.20' bash .github/scripts/sync-image.sh sync
+            IMAGES=$'docker.io/library/busybox:1.37\ndocker.io/library/alpine:3.20' bash .github/scripts/sync-image.sh sync
           cat summary.md
           grep -q 'docker pull localhost:5000/gh/docker.io/library/busybox:1.37' summary.md
           grep -q '压平副本：`localhost:5000/ghflat/docker.io_library_busybox:1.37`' summary.md
