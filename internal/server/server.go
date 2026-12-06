@@ -172,7 +172,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"mirror":     s.cfg.mirror(r.Host),
 		"registry":   s.cfg.publicRegistry(r.Host),
 		"namespace":  s.cfg.Namespace,
-		"plain_http": s.cfg.PlainHTTP,
+		"plain_http": s.cfg.PublicPlain,
 		"version":    s.cfg.Version,
 		"read_auth":  s.cfg.ReadAuth,
 		"origin":     s.origin(r),

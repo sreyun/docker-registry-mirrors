@@ -324,6 +324,7 @@ func (r *Runner) env(j *Job, dir string) []string {
 		"NAMESPACE="+r.cfg.Namespace,
 		"PUBLIC_REGISTRY="+j.PublicReg,
 		"REGISTRY_PLAIN_HTTP="+boolStr(r.cfg.PlainHTTP),
+		"PUBLIC_PLAIN_HTTP="+boolStr(r.cfg.PublicPlain),
 		"REGISTRY_INSECURE="+boolStr(r.cfg.Insecure),
 		"DOCKER_CONFIG="+r.authDir,
 		"REGISTRY_AUTH_FILE="+filepath.Join(r.authDir, "config.json"),

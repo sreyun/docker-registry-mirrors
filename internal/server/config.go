@@ -35,6 +35,7 @@ type Config struct {
 	PlainHTTP      bool   // 目标仓库走 HTTP（自带的 registry:2）
 	Insecure       bool   // 目标仓库使用自签名证书
 	PublicRegistry string // 客户端拉取用的地址；为空时按访问地址推算（见 publicRegistry）
+	PublicPlain    bool   // 客户端是否走 HTTP：PUBLIC_REGISTRY 写了 https:// / http:// 时以它为准，否则与 PlainHTTP 相同
 	PublicURL      string // 本服务对外地址；为空时按请求的 Host 推算
 	PublicPort     string // 推算客户端地址时使用的端口（compose 的 REGISTRY_PORT）
 
@@ -73,6 +74,15 @@ func LoadConfig(version string) (*Config, error) {
 		Version:        version,
 	}
 	c.JobTimeout = time.Duration(envInt("JOB_TIMEOUT_HOURS", 6)) * time.Hour
+	// 前面有 HTTPS 反向代理时写 PUBLIC_REGISTRY=https://hub.example.com：推送仍走内部 HTTP，客户端用 HTTPS
+	switch pr := strings.ToLower(strings.TrimSpace(os.Getenv("PUBLIC_REGISTRY"))); {
+	case strings.HasPrefix(pr, "https://"):
+		c.PublicPlain = false
+	case strings.HasPrefix(pr, "http://"):
+		c.PublicPlain = true
+	default:
+		c.PublicPlain = c.PlainHTTP
+	}
 	if c.Registry == "" {
 		return nil, errors.New("缺少 REGISTRY（目标镜像仓库地址，如 registry:5000）")
 	}
@@ -147,7 +157,7 @@ func (c *Config) publicRegistry(reqHost string) string {
 // mirror 返回客户端 --mirror 的写法：[http://]<地址>/<命名空间>
 func (c *Config) mirror(reqHost string) string {
 	m := c.publicRegistry(reqHost) + "/" + c.Namespace
-	if c.PlainHTTP {
+	if c.PublicPlain {
 		m = "http://" + m
 	}
 	return m

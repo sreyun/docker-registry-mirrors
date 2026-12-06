@@ -57,7 +57,7 @@ func TestSplitInput(t *testing.T) {
 }
 
 func TestPublicRegistry(t *testing.T) {
-	c := &Config{Registry: "registry:5000", Namespace: "mirror", PlainHTTP: true}
+	c := &Config{Registry: "registry:5000", Namespace: "mirror", PlainHTTP: true, PublicPlain: true}
 	for host, want := range map[string]string{
 		"192.168.1.10:8080": "192.168.1.10:5000",
 		"mirror.lan":        "mirror.lan:5000",
@@ -339,5 +339,28 @@ func TestCatalogFromRegistry(t *testing.T) {
 	}
 	if items[0].Kind != "hf" || items[1].Source != "docker.io/library/nginx" || !reflect.DeepEqual(items[1].Tags, []string{"1.26", "1.27"}) {
 		t.Fatalf("%v", items)
+	}
+}
+
+func TestPublicScheme(t *testing.T) {
+	t.Setenv("REGISTRY", "registry:5000")
+	t.Setenv("REGISTRY_PLAIN_HTTP", "true")
+	for pub, want := range map[string]string{
+		"":                        "http://10.0.0.2:5000/mirror",
+		"https://hub.example.com": "hub.example.com/mirror",
+		"http://10.0.0.9:5000":    "http://10.0.0.9:5000/mirror",
+		"hub.example.com":         "http://hub.example.com/mirror",
+	} {
+		t.Setenv("PUBLIC_REGISTRY", pub)
+		c, err := LoadConfig("test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.mirror("10.0.0.2:8080"); got != want {
+			t.Errorf("PUBLIC_REGISTRY=%q：mirror = %q，期望 %q", pub, got, want)
+		}
+		if !c.PlainHTTP {
+			t.Error("推送目标仍应走 HTTP")
+		}
 	}
 }

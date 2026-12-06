@@ -132,8 +132,8 @@ curl -fL -H "Authorization: Bearer \$T" -o $file "https://$REGISTRY/v2/$NAMESPAC
 EOF
 )"
     else
-      manual="oras pull ${ORAS_T[*]}${ORAS_T:+ }$show_target"
-      [ "${REGISTRY_PLAIN_HTTP:-}" = true ] && manual+=$'\n'"# 或者：curl -fL -o $file http://$PUB_REG/v2/$NAMESPACE/$repo/blobs/$digest（仓库需允许匿名拉取）"
+      manual="oras pull $([ "$PUBLIC_PLAIN" = true ] && echo '--plain-http ')$show_target"
+      [ "$PUBLIC_PLAIN" = true ] && manual+=$'\n'"# 或者：curl -fL -o $file http://$PUB_REG/v2/$NAMESPACE/$repo/blobs/$digest（仓库需允许匿名拉取）"
     fi
     report+="$(cat <<EOF
 ### ✅ \`$file\`

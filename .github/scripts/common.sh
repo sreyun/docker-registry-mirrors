@@ -14,7 +14,9 @@ LOCAL=false; [ "${GITHUB_EVENT_NAME:-}" = local ] && LOCAL=true
 PUB_REG=${PUBLIC_REGISTRY:-${REGISTRY:-}}
 # 客户端脚本 / 命令行的 MIRROR 写法；HTTP 仓库带 http:// 前缀
 MIRROR_ARG="$PUB_REG/${NAMESPACE:-}"
-[ "${REGISTRY_PLAIN_HTTP:-}" = true ] && MIRROR_ARG="http://$MIRROR_ARG"
+# 客户端是否走 HTTP：私有化部署前面有 HTTPS 反向代理时，推送走内部 HTTP、客户端走 HTTPS
+PUBLIC_PLAIN=${PUBLIC_PLAIN_HTTP:-${REGISTRY_PLAIN_HTTP:-false}}
+[ "$PUBLIC_PLAIN" = true ] && MIRROR_ARG="http://$MIRROR_ARG"
 # 把推送地址换成客户端地址
 show() { printf '%s' "$PUB_REG${1#"${REGISTRY:-}"}"; }
 
