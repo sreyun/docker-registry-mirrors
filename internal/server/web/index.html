@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>swr-mirror 同步服务</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><strong>swr-mirror</strong> 同步服务 <span id="version" class="muted"></span></div>
+  <nav>
+    <a href="#/" data-nav="home">同步</a>
+    <a href="#/catalog" data-nav="catalog">已同步内容</a>
+    <a href="#/client" data-nav="client">客户端</a>
+  </nav>
+  <div class="token">
+    <input id="token" type="password" placeholder="管理令牌" autocomplete="off" aria-label="管理令牌">
+  </div>
+</header>
+
+<main>
+  <section id="view-home">
+    <div class="card">
+      <h2>提交同步</h2>
+      <form id="submit-form">
+        <textarea id="input" rows="5" spellcheck="false" placeholder="每行一个，可混合填写：
+nginx:1.27
+vllm/vllm-openai:latest
+ollama.com/library/qwen3:0.6b
+huggingface.co/Qwen/Qwen3-0.6B
+https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"></textarea>
+        <div class="row">
+          <label><input id="multi" type="checkbox" checked> 镜像同步全部架构</label>
+          <span class="grow"></span>
+          <span id="submit-msg" class="muted"></span>
+          <button type="submit">提交</button>
+        </div>
+      </form>
+      <p class="muted small">目标仓库：<code id="mirror"></code>。镜像、Ollama 模型、HuggingFace 模型、GitHub Release 文件按类别分别建任务；上游不存在时会给出纠正建议。</p>
+    </div>
+
+    <div class="card">
+      <div class="row"><h2>任务</h2><span class="grow"></span><span id="jobs-msg" class="muted small"></span></div>
+      <table class="jobs">
+        <thead><tr><th>#</th><th>类型</th><th>内容</th><th>状态</th><th>提交时间</th></tr></thead>
+        <tbody id="jobs"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="view-job" hidden>
+    <div class="card">
+      <div class="row">
+        <a href="#/" class="back">← 返回</a>
+        <h2 id="job-title"></h2>
+        <span id="job-status" class="badge"></span>
+        <span class="grow"></span>
+        <button id="job-cancel" class="secondary" hidden>取消</button>
+        <button id="job-retry" class="secondary" hidden>重新同步</button>
+      </div>
+      <pre id="job-input" class="input"></pre>
+      <div id="job-report" class="report"></div>
+    </div>
+    <div class="card">
+      <div class="row"><h2>运行日志</h2><span class="grow"></span><label class="small"><input id="follow" type="checkbox" checked> 自动滚动</label></div>
+      <pre id="job-log" class="log"></pre>
+    </div>
+  </section>
+
+  <section id="view-catalog" hidden>
+    <div class="card">
+      <div class="row"><h2>已同步内容</h2><span class="grow"></span><input id="filter" type="search" placeholder="搜索" aria-label="搜索"></div>
+      <p id="catalog-note" class="muted small"></p>
+      <table class="catalog">
+        <thead><tr><th>类型</th><th>来源</th><th>标签</th><th>获取</th></tr></thead>
+        <tbody id="catalog"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="view-client" hidden>
+    <div class="card">
+      <h2>命令行工具</h2>
+      <p>设置一个环境变量，<code>swr-mirror</code> 就会从本服务获取镜像仓库地址，<code>request</code> 也会提交到这里：</p>
+      <pre class="code" id="client-env"></pre>
+      <p>下载（与本服务同一版本）：</p>
+      <ul id="downloads"></ul>
+      <pre class="code" id="client-install"></pre>
+      <h3>常用命令</h3>
+      <pre class="code">swr-mirror request --wait nginx:1.27      # 提交同步并等待完成
+swr-mirror image nginx:1.27                # 拉取并改回原名
+swr-mirror ollama qwen3:0.6b               # 下载到本机 Ollama 模型目录
+swr-mirror hf Qwen/Qwen3-0.6B              # 下载模型目录，之后 vllm serve
+swr-mirror file https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64
+swr-mirror search vllm                     # 搜索已同步内容</pre>
+      <h3 id="insecure-title">Docker 拉取 HTTP 仓库</h3>
+      <div id="insecure"></div>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

@@ -32,15 +32,28 @@ mkdir -p "$dir/blobs" "$dir/manifests/$SRC_HOST/$name"
 
 if command -v sha256sum >/dev/null; then sha() { sha256sum "$1" | cut -c1-64; }; else sha() { shasum -a 256 "$1" | cut -c1-64; }; fi
 
+# MIRROR 可写成 http://<地址>/<命名空间>：内网未启用 TLS 的仓库（私有化部署自带的 registry:2）
+scheme=https; case $MIRROR in http://*) scheme=http ;; esac
+MIRROR=${MIRROR#http://}; MIRROR=${MIRROR#https://}
 registry=${MIRROR%%/*}
+base="$scheme://$registry"
 repo="${MIRROR#*/}/$SRC_HOST/$name"
-token=$(curl -fsS "https://$registry/swr/auth/v2/registry/auth/?service=$registry&scope=repository:$repo:pull" |
-  sed -nE 's/.*"token":"([^"]+)".*/\1/p') || true
-[ -n "$token" ] || die "获取匿名 token 失败"
-auth=(-H "Authorization: Bearer $token")
+accept='application/vnd.docker.distribution.manifest.v2+json'
 
-manifest=$(curl -fsS "${auth[@]}" -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
-  "https://$registry/v2/$repo/manifests/$tag") ||
+# 标准 Bearer challenge：按 WWW-Authenticate 匿名换 token（华为云 SWR、Harbor、阿里云 ACR 等）；无需认证的仓库不带 token
+auth=()
+challenge=$(curl -sS -o /dev/null -D - -H "Accept: $accept" "$base/v2/$repo/manifests/$tag" | tr -d '\r' | grep -i '^www-authenticate: *bearer' || true)
+if [ -n "$challenge" ]; then
+  realm=$(printf '%s' "$challenge" | sed -nE 's/.*realm="([^"]+)".*/\1/p')
+  service=$(printf '%s' "$challenge" | sed -nE 's/.*service="([^"]*)".*/\1/p')
+  sep='?'; case $realm in *'?'*) sep='&' ;; esac
+  token=$(curl -fsS "$realm${sep}service=$service&scope=repository:$repo:pull" | sed -nE 's/.*"(access_)?token" *: *"([^"]+)".*/\2/p' | head -1) || true
+  [ -n "$token" ] || die "镜像仓库里没有 $name:$tag（或获取匿名 token 失败）"
+  auth=(-H "Authorization: Bearer $token")
+fi
+
+manifest=$(curl -fsS ${auth[@]+"${auth[@]}"} -H "Accept: $accept" \
+  "$base/v2/$repo/manifests/$tag") ||
   die "镜像仓库里没有 $name:$tag。请先提交同步：https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml （标题写 $SRC_HOST/$name:$tag）"
 
 # 提取 config 与各层的 digest（不依赖 jq）
@@ -52,7 +65,7 @@ for d in $digests; do
   f="$dir/blobs/sha256-$d"
   if [ -f "$f" ] && [ "$(sha "$f")" = "$d" ]; then echo "  已存在 ${d:0:12}"; continue; fi
   echo "  下载 ${d:0:12}"
-  curl -fL -# --retry 3 -C - "${auth[@]}" -o "$f.partial" "https://$registry/v2/$repo/blobs/sha256:$d"
+  curl -fL -# --retry 3 -C - ${auth[@]+"${auth[@]}"} -o "$f.partial" "$base/v2/$repo/blobs/sha256:$d"
   [ "$(sha "$f.partial")" = "$d" ] || { rm -f "$f.partial"; die "校验失败：${d:0:12}"; }
   mv "$f.partial" "$f"
 done

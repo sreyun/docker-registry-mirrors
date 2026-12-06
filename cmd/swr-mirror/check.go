@@ -28,6 +28,10 @@ func runCheck(args []string) error {
 	f := newFlags("check", "<名称或地址>...", "检查镜像 / Ollama 模型 / HuggingFace 模型 / GitHub Release 文件在上游是否存在，写错时给出纠正建议")
 	asJSON := f.Bool("json", false, "每项输出一行 JSON（供脚本使用）")
 	asTSV := f.Bool("tsv", false, "每项输出一行：状态（ok / unknown / missing）、名称、原因、建议（以 | 分隔），以制表符分隔（供 shell 脚本使用）")
+	// 私有化同步服务可把 HuggingFace 指向镜像站（与同步使用同一地址）
+	if v := os.Getenv("HF_ENDPOINT_SYNC"); v != "" {
+		upstream.HFEndpoint = strings.TrimSuffix(v, "/")
+	}
 	pos, err := f.parse(args)
 	if err != nil {
 		return err

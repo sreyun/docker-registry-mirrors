@@ -31,15 +31,28 @@ case $s in *@*) rev=${s#*@}; s=${s%%@*} ;; esac
 [[ $s =~ $NAME_RE && $rev =~ $REV_RE && $s != *..* ]] || die "模型名不合法：$1（格式：组织/模型，例如 Qwen/Qwen3-0.6B）"
 dir=${2:-./${s#*/}}
 
+# MIRROR 可写成 http://<地址>/<命名空间>：内网未启用 TLS 的仓库（私有化部署自带的 registry:2）
+scheme=https; case $MIRROR in http://*) scheme=http ;; esac
+MIRROR=${MIRROR#http://}; MIRROR=${MIRROR#https://}
 registry=${MIRROR%%/*}
+base="$scheme://$registry"
 repo="${MIRROR#*/}/models/huggingface.co/$(printf '%s' "$s" | tr 'A-Z' 'a-z')"
-token=$(curl -fsS "https://$registry/swr/auth/v2/registry/auth/?service=$registry&scope=repository:$repo:pull" |
-  sed -nE 's/.*"token":"([^"]+)".*/\1/p') || true
-[ -n "$token" ] || die "获取匿名 token 失败"
-auth=(-H "Authorization: Bearer $token")
+accept='application/vnd.oci.image.manifest.v1+json'
 
-manifest=$(curl -fsS "${auth[@]}" -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
-  "https://$registry/v2/$repo/manifests/$rev") ||
+# 标准 Bearer challenge：按 WWW-Authenticate 匿名换 token（华为云 SWR、Harbor、阿里云 ACR 等）；无需认证的仓库不带 token
+auth=()
+challenge=$(curl -sS -o /dev/null -D - -H "Accept: $accept" "$base/v2/$repo/manifests/$rev" | tr -d '\r' | grep -i '^www-authenticate: *bearer' || true)
+if [ -n "$challenge" ]; then
+  realm=$(printf '%s' "$challenge" | sed -nE 's/.*realm="([^"]+)".*/\1/p')
+  service=$(printf '%s' "$challenge" | sed -nE 's/.*service="([^"]*)".*/\1/p')
+  sep='?'; case $realm in *'?'*) sep='&' ;; esac
+  token=$(curl -fsS "$realm${sep}service=$service&scope=repository:$repo:pull" | sed -nE 's/.*"(access_)?token" *: *"([^"]+)".*/\2/p' | head -1) || true
+  [ -n "$token" ] || die "镜像仓库里还没有 $s@$rev（或获取匿名 token 失败）"
+  auth=(-H "Authorization: Bearer $token")
+fi
+
+manifest=$(curl -fsS ${auth[@]+"${auth[@]}"} -H "Accept: $accept" \
+  "$base/v2/$repo/manifests/$rev") ||
   die "镜像仓库里还没有 $s@$rev。请先提交同步：https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-model.yml （标题写 huggingface.co/$s）"
 
 # 解析清单：每行「sha256 大小 相对路径」。路径必须安全（不能是绝对路径或含 ..），防止写到目录外
@@ -71,7 +84,7 @@ while read -r -u 3 d size p; do
     echo "[$i/$n] 已存在 $p"; continue
   fi
   echo "[$i/$n] $p"
-  curl -fL -# --retry 5 -C - "${auth[@]}" -o "$f.partial" "https://$registry/v2/$repo/blobs/sha256:$d"
+  curl -fL -# --retry 5 -C - ${auth[@]+"${auth[@]}"} -o "$f.partial" "$base/v2/$repo/blobs/sha256:$d"
   [ "$(sha "$f.partial")" = "$d" ] || { rm -f "$f.partial"; die "校验失败：$p（重新运行即可）"; }
   mv "$f.partial" "$f"
 done 3< <(printf '%s\n' "$list")

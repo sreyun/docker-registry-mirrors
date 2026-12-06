@@ -66,7 +66,7 @@ func runOllama(args []string) error {
 	)
 	var reasons []string
 	for _, s := range srcs {
-		c := registry.New(s.host)
+		c := f.client(s.host)
 		mm, rr, err := c.GetManifest(s.repo, tag, registry.MediaDockerManifest, registry.MediaOCIManifest)
 		if err == nil {
 			client, repo, m, raw, used = c, s.repo, mm, rr, s.label

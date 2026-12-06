@@ -25,14 +25,28 @@ t=$(printf '%s__%s' "$tag" "$file" | sed -E 's/[^A-Za-z0-9_.-]/-/g; s/^[.-]/_/')
 if [ "${#t}" -gt 128 ]; then t="${t:0:110}-$(printf '%s' "$u" | sha | cut -c1-16)"; fi
 out=${2:-$file}
 
+# MIRROR 可写成 http://<地址>/<命名空间>：内网未启用 TLS 的仓库（私有化部署自带的 registry:2）
+scheme=https; case $MIRROR in http://*) scheme=http ;; esac
+MIRROR=${MIRROR#http://}; MIRROR=${MIRROR#https://}
 registry=${MIRROR%%/*}
+base="$scheme://$registry"
 full="${MIRROR#*/}/$path"
-token=$(curl -fsS "https://$registry/swr/auth/v2/registry/auth/?service=$registry&scope=repository:$full:pull" |
-  sed -nE 's/.*"token":"([^"]+)".*/\1/p') || true
-[ -n "$token" ] || die "获取匿名 token 失败"
+accept='application/vnd.oci.image.manifest.v1+json'
 
-manifest=$(curl -fsS -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
-  "https://$registry/v2/$full/manifests/$t") ||
+# 标准 Bearer challenge：按 WWW-Authenticate 匿名换 token（华为云 SWR、Harbor、阿里云 ACR 等）；无需认证的仓库不带 token
+auth=()
+challenge=$(curl -sS -o /dev/null -D - -H "Accept: $accept" "$base/v2/$full/manifests/$t" | tr -d '\r' | grep -i '^www-authenticate: *bearer' || true)
+if [ -n "$challenge" ]; then
+  realm=$(printf '%s' "$challenge" | sed -nE 's/.*realm="([^"]+)".*/\1/p')
+  service=$(printf '%s' "$challenge" | sed -nE 's/.*service="([^"]*)".*/\1/p')
+  sep='?'; case $realm in *'?'*) sep='&' ;; esac
+  token=$(curl -fsS "$realm${sep}service=$service&scope=repository:$full:pull" | sed -nE 's/.*"(access_)?token" *: *"([^"]+)".*/\2/p' | head -1) || true
+  [ -n "$token" ] || die "镜像仓库里还没有这个文件（或获取匿名 token 失败）"
+  auth=(-H "Authorization: Bearer $token")
+fi
+
+manifest=$(curl -fsS ${auth[@]+"${auth[@]}"} -H "Accept: $accept" \
+  "$base/v2/$full/manifests/$t") ||
   die "镜像仓库里还没有这个文件。请先提交同步：https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml （标题写 $u）"
 
 # 文件层是 layers 里唯一的 application/octet-stream；config 是空对象
@@ -41,7 +55,7 @@ digest=$(printf '%s' "$manifest" | tr -d '\n ' | grep -oE '"mediaType":"applicat
 [ -n "$digest" ] || die "无法解析文件清单"
 
 echo "下载 $file → $out"
-curl -fL -# --retry 3 -C - -H "Authorization: Bearer $token" -o "$out.partial" "https://$registry/v2/$full/blobs/sha256:$digest"
+curl -fL -# --retry 3 -C - ${auth[@]+"${auth[@]}"} -o "$out.partial" "$base/v2/$full/blobs/sha256:$digest"
 [ "$(sha "$out.partial")" = "$digest" ] || { rm -f "$out.partial"; die "sha256 校验失败"; }
 mv "$out.partial" "$out"
 echo "完成：$out（sha256 $digest）"

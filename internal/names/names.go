@@ -159,3 +159,30 @@ func SafeRelPath(p string) bool {
 	}
 	return true
 }
+
+// 同步请求的类别：决定交给哪个同步脚本（GitHub Issue 模板 / 私有化服务的任务类型）
+const (
+	KindImage = "image" // 容器镜像与 Ollama 模型
+	KindHF    = "hf"    // HuggingFace 模型
+	KindFile  = "file"  // GitHub Release 文件
+)
+
+// Classify 判断输入属于哪一类同步请求，并返回规范化后的写法（即 Issue 标题 / 任务输入）。
+func Classify(in string) (kind, title string, err error) {
+	s := strings.TrimSpace(in)
+	low := strings.ToLower(s)
+	switch {
+	case strings.Contains(low, "github.com/") && strings.Contains(low, "/releases/download/"):
+		u, _, _, _, err := File(s)
+		return KindFile, u, err
+	case strings.Contains(low, "huggingface.co/") || strings.HasPrefix(low, "hf.co/"):
+		name, rev, err := HF(s)
+		if rev != "main" {
+			name += "@" + rev
+		}
+		return KindHF, "huggingface.co/" + name, err
+	default:
+		ref, err := Image(s)
+		return KindImage, ref, err
+	}
+}

@@ -15,6 +15,7 @@ KIND="镜像"
 source "$(dirname "$0")/common.sh"
 
 MAX_IMAGES=20
+$LOCAL && MAX_IMAGES=100 # 私有化同步服务：提交需要管理令牌，放宽上限
 OLLAMA_HOST=registry.ollama.ai # Ollama 模型仓库：不支持 /v2/ 探测，skopeo 用不了，改用 oras
 
 # 规范化之后的镜像引用：域名[:端口]/路径(/路径...)(:标签 | @sha256:摘要)；不含空格、引号、$、反引号等任何 shell 元字符
@@ -90,9 +91,8 @@ inspect_hint() {
   esac
 }
 
-set_public() { # 去掉标签 / 摘要得到仓库名
-  local img=$1
-  if [[ $img == *@sha256:* ]]; then set_public_repo "${img%@*}"; else set_public_repo "${img%:*}"; fi
+repo_of() { # 去掉标签 / 摘要得到仓库名
+  if [[ $1 == *@sha256:* ]]; then printf '%s' "${1%@*}"; else printf '%s' "${1%:*}"; fi
 }
 
 sync() {
@@ -121,7 +121,7 @@ sync() {
       fail=$((fail + 1)); echo "::endgroup::"; continue
     }
     digest=$(skopeo manifest-digest "$tmp/src.json")
-    info=$(python3 .github/scripts/manifest_info.py "$img" "$tmp/src.json" "$multi")
+    info=$(swr-mirror manifest-info "$img" "$tmp/src.json" "$multi")
     archs=$(printf '%s' "$info" | sed -n 1p)
     size=$(printf '%s' "$info" | sed -n 2p)
     if $model; then archs="Ollama 模型"; elif [ "$multi" != all ]; then archs="$archs（仅同步了 linux/amd64）"; fi
@@ -131,7 +131,7 @@ sync() {
       status="目标仓库已有相同摘要的镜像，跳过复制"
     else
       if $model; then
-        timeout 120m oras copy "$img" "$target" > /dev/null 2> "$tmp/err"
+        timeout 120m oras copy "${ORAS_TO[@]}" "$img" "$target" > /dev/null 2> "$tmp/err"
       else
         # --preserve-digests 保证与源镜像摘要一致；源镜像格式需要转换时会失败，此时退回普通复制
         timeout 120m skopeo copy --retry-times 3 --multi-arch "$multi" --preserve-digests "docker://$img" "docker://$target" 2> "$tmp/err" ||
@@ -143,8 +143,9 @@ sync() {
       status="同步完成"
     fi
 
-    local pub="已设为公开，无需登录即可拉取"
-    set_public "$path" || pub="⚠️ 设为公开失败，拉取前可能需要 docker login $REGISTRY"
+    local pub show_target
+    pub=$(publish_note "$(repo_of "$path")" 拉取)
+    show_target=$(show "$target")
     local extra
     extra=$(extra_copy "$target" "$path")
     if $model; then
@@ -152,7 +153,7 @@ sync() {
       # Ollama 客户端无法直接从 SWR 拉取（换 token 时 SWR 不认它的签名），用脚本下载到本机模型目录
       usage="$(cat <<EOF
 \`\`\`sh
-curl -fsSL $TOOLS_URL/ollama-pull.sh | MIRROR=$REGISTRY/$NAMESPACE bash -s -- $m
+curl -fsSL $TOOLS_URL/ollama-pull.sh | MIRROR=$MIRROR_ARG bash -s -- $m
 ollama run $m
 \`\`\`
 Ollama 作为 Linux 服务运行时，模型目录归 ollama 用户所有，请用 \`sudo -u ollama\` 执行上面的 bash 部分，或把目录作为第二个参数传入。
@@ -161,14 +162,14 @@ EOF
     else
       usage="$(cat <<EOF
 \`\`\`sh
-docker pull $target
-docker tag $target $img
+docker pull $show_target
+docker tag $show_target $img
 \`\`\`
-docker-compose：\`image: $target\`
+docker-compose：\`image: $show_target\`
 EOF
 )"
     fi
-    report+="### ✅ \`$img\`"$'\n'"$status · 类型/架构：$archs · 大小约 $size · $pub"$'\n'"摘要 \`$digest\`"$'\n'"${extra:+$extra$'\n'}"$'\n'"$usage"$'\n\n'
+    report+="### ✅ \`$img\`"$'\n'"$status · 类型/架构：$archs · 大小约 $size$pub"$'\n'"摘要 \`$digest\`"$'\n'"${extra:+$extra$'\n'}"$'\n'"$usage"$'\n\n'
     ok=$((ok + 1))
     echo "::endgroup::"
   done <<< "${IMAGES:-}"

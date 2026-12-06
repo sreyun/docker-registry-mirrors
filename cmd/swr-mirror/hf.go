@@ -13,7 +13,6 @@ import (
 	"github.com/sreyun/docker-registry-mirrors/internal/hfsource"
 	"github.com/sreyun/docker-registry-mirrors/internal/names"
 	"github.com/sreyun/docker-registry-mirrors/internal/progress"
-	"github.com/sreyun/docker-registry-mirrors/internal/registry"
 )
 
 func runHF(args []string) error {
@@ -50,7 +49,7 @@ func runHF(args []string) error {
 		plan func() (*hfsource.Plan, error)
 	}
 	all := []attempt{
-		{"mirror", func() (*hfsource.Plan, error) { return hfsource.FromSWR(registry.New(host), ns, name, rev) }},
+		{"mirror", func() (*hfsource.Plan, error) { return hfsource.FromSWR(f.client(host), ns, name, rev) }},
 		{"modelscope", func() (*hfsource.Plan, error) { return hfsource.FromModelScope(ctx, name, rev) }},
 		{"hf", func() (*hfsource.Plan, error) {
 			return hfsource.FromHF(ctx, *endpoint, os.Getenv("HF_TOKEN"), name, rev)

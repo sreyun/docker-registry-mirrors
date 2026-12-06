@@ -16,8 +16,12 @@ source "$(dirname "$0")/common.sh"
 
 MAX_FILES=10
 # 手动运行（需仓库写权限，如 WPECS 按组件目录批量预同步）放宽到 100 个；已同步过的地址直接复用，重复运行很快
-[ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] && MAX_FILES=100
+case ${GITHUB_EVENT_NAME:-} in workflow_dispatch | local) MAX_FILES=100 ;; esac
 MAX_BYTES=$((2 * 1024 * 1024 * 1024)) # 单个文件上限 2 GiB
+# 可选：GitHub 下载加速前缀（私有化部署无代理时使用），例如 https://ghproxy.example.com/ → https://ghproxy.example.com/https://github.com/...
+GH_PREFIX=${GITHUB_PROXY:-}
+[[ -z $GH_PREFIX || $GH_PREFIX =~ ^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._/-]*)?$ ]] || { echo "GITHUB_PROXY 不合法，已忽略" >&2; GH_PREFIX=""; }
+[ -z "$GH_PREFIX" ] || GH_PREFIX="${GH_PREFIX%/}/"
 ARTIFACT_TYPE=application/vnd.sreyun.file.v1
 
 # 只接受 GitHub Release 附件；各段只允许安全字符（不含引号、空格、$、反引号等）
@@ -88,24 +92,24 @@ sync() {
     echo "::group::$u"
 
     # 已同步过同一个地址：直接复用（Release 附件一般不会变）
-    if m=$(oras manifest fetch "$target" 2>/dev/null) &&
+    if m=$(oras manifest fetch "${ORAS_T[@]}" "$target" 2>/dev/null) &&
        src=$(printf '%s' "$m" | jq -r '.annotations["org.opencontainers.image.source"] // empty') && [ "$src" = "$u" ]; then
       digest=$(printf '%s' "$m" | jq -r '.layers[0].digest')
       size=$(printf '%s' "$m" | jq -r '.layers[0].size')
       status="已同步过，直接复用"
     else
-      len=$(curl -fsSIL --retry 3 "$u" | tr -d '\r' | awk 'tolower($1)=="content-length:" {v=$2} END {print v+0}')
+      len=$(curl -fsSIL --retry 3 "$GH_PREFIX$u" | tr -d '\r' | awk 'tolower($1)=="content-length:" {v=$2} END {print v+0}')
       if [ "$len" -gt "$MAX_BYTES" ]; then
         report+="### ❌ \`$u\`"$'\n'"文件超过 2 GiB 上限（约 $(human "$len")）。"$'\n\n'
         fail=$((fail + 1)); echo "::endgroup::"; continue
       fi
       rm -rf "$tmp/f" && mkdir -p "$tmp/f"
-      if ! curl -fL --retry 3 --max-filesize "$MAX_BYTES" -o "$tmp/f/$file" "$u" 2> "$tmp/err"; then
+      if ! curl -fL --retry 3 --max-filesize "$MAX_BYTES" -o "$tmp/f/$file" "$GH_PREFIX$u" 2> "$tmp/err"; then
         report+="### ❌ \`$u\`"$'\n'"下载失败：$(clean "$(tail -1 "$tmp/err")")（请确认地址可公开访问）"$'\n\n'
         fail=$((fail + 1)); echo "::endgroup::"; continue
       fi
       # oras 只接受相对路径；文件名会写进 org.opencontainers.image.title，oras pull 时还原
-      if ! (cd "$tmp/f" && timeout 60m oras push "$target" --artifact-type "$ARTIFACT_TYPE" \
+      if ! (cd "$tmp/f" && timeout 60m oras push "${ORAS_T[@]}" "$target" --artifact-type "$ARTIFACT_TYPE" \
              --annotation "org.opencontainers.image.source=$u" "$file:application/octet-stream" > /dev/null 2> "$tmp/err"); then
         report+="### ❌ \`$u\`"$'\n'"推送失败：$(clean "$(grep -m1 -iE 'error|denied|timeout' "$tmp/err" || tail -1 "$tmp/err")")"$'\n\n'
         fail=$((fail + 1)); echo "::endgroup::"; continue
@@ -115,26 +119,36 @@ sync() {
       status="同步完成"
     fi
 
-    local pub="已设为公开，无需登录即可下载"
-    set_public_repo "$repo" || pub="⚠️ 设为公开失败，下载前可能需要登录"
-    local extra
+    local pub show_target
+    pub=$(publish_note "$repo" 下载)
+    show_target=$(show "$target")
+    local extra manual
     extra=$(extra_copy "$target" "$repo:$tag")
+    if is_swr; then # SWR：匿名 token 的地址固定
+      manual="$(cat <<EOF
+T=\$(curl -fsS "https://$REGISTRY/swr/auth/v2/registry/auth/?service=$REGISTRY&scope=repository:$NAMESPACE/$repo:pull" | sed -E 's/.*"token":"([^"]+)".*/\\1/')
+curl -fL -H "Authorization: Bearer \$T" -o $file "https://$REGISTRY/v2/$NAMESPACE/$repo/blobs/$digest"
+# 或者：oras pull $target
+EOF
+)"
+    else
+      manual="oras pull ${ORAS_T[*]}${ORAS_T:+ }$show_target"
+      [ "${REGISTRY_PLAIN_HTTP:-}" = true ] && manual+=$'\n'"# 或者：curl -fL -o $file http://$PUB_REG/v2/$NAMESPACE/$repo/blobs/$digest（仓库需允许匿名拉取）"
+    fi
     report+="$(cat <<EOF
 ### ✅ \`$file\`
 来源 $u
-$status · 大小 $(human "$size") · $pub
+$status · 大小 $(human "$size")$pub
 sha256 \`${digest#sha256:}\`
 ${extra}
 
 \`\`\`sh
-curl -fsSL $TOOLS_URL/file-pull.sh | MIRROR=$REGISTRY/$NAMESPACE bash -s -- $u
+curl -fsSL $TOOLS_URL/file-pull.sh | MIRROR=$MIRROR_ARG bash -s -- $u
 \`\`\`
 <details><summary>不用脚本：直接 curl / oras</summary>
 
 \`\`\`sh
-T=\$(curl -fsS "https://$REGISTRY/swr/auth/v2/registry/auth/?service=$REGISTRY&scope=repository:$NAMESPACE/$repo:pull" | sed -E 's/.*"token":"([^"]+)".*/\\1/')
-curl -fL -H "Authorization: Bearer \$T" -o $file "https://$REGISTRY/v2/$NAMESPACE/$repo/blobs/$digest"
-# 或者：oras pull $target
+$manual
 \`\`\`
 </details>
 

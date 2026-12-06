@@ -116,3 +116,18 @@ func TestSafeRelPath(t *testing.T) {
 		}
 	}
 }
+
+func TestClassify(t *testing.T) {
+	for _, c := range []struct{ in, kind, title string }{
+		{"nginx", KindImage, "docker.io/library/nginx:latest"},
+		{"ollama.com/library/qwen3:0.6b", KindImage, "registry.ollama.ai/library/qwen3:0.6b"},
+		{"https://huggingface.co/Qwen/Qwen3-0.6B", KindHF, "huggingface.co/Qwen/Qwen3-0.6B"},
+		{"hf.co/Qwen/Qwen3-0.6B@dev", KindHF, "huggingface.co/Qwen/Qwen3-0.6B@dev"},
+		{"https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64", KindFile, "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64"},
+	} {
+		kind, title, err := Classify(c.in)
+		if err != nil || kind != c.kind || title != c.title {
+			t.Errorf("Classify(%q) = %q %q %v，期望 %q %q", c.in, kind, title, err, c.kind, c.title)
+		}
+	}
+}

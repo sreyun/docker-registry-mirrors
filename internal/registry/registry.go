@@ -35,6 +35,9 @@ var ErrNotFound = download.ErrNotFound
 // Client 访问某个镜像仓库（例如 swr.cn-east-3.myhuaweicloud.com）。
 type Client struct {
 	Host      string // 仓库域名，可带端口
+	Scheme    string // https（默认）或 http（内网 registry:2 等未启用 TLS 的仓库）
+	Username  string // 可选：需要登录的仓库（Harbor 私有项目等）；为空时匿名访问
+	Password  string
 	HTTP      *http.Client
 	UserAgent string
 
@@ -46,6 +49,7 @@ type Client struct {
 func New(host string) *Client {
 	return &Client{
 		Host:      host,
+		Scheme:    "https",
 		HTTP:      &http.Client{Transport: Transport()}, // 不设总超时：大文件可能下载很久
 		UserAgent: "swr-mirror",
 		tokens:    map[string]string{},
@@ -189,9 +193,59 @@ func (c *Client) Tags(ctx context.Context, repo string, n int) ([]string, error)
 	return tags, err
 }
 
+// catalogScope 作为 do 的 repo 参数时表示列目录（/v2/_catalog），换 token 时使用对应的 scope。
+const catalogScope = "registry:catalog:*"
+
+// Catalog 列出仓库中的全部仓库名（/v2/_catalog，按 Link 头翻页，最多 max 个）。
+// 华为云 SWR 等云服务不提供该接口，返回错误。
+func (c *Client) Catalog(ctx context.Context, max int) ([]string, error) {
+	var all []string
+	path := "/v2/_catalog?n=1000"
+	for path != "" && len(all) < max {
+		var page struct {
+			Repositories []string `json:"repositories"`
+		}
+		var next string
+		err := download.Retry(ctx, func() error {
+			resp, err := c.do(ctx, http.MethodGet, catalogScope, path, nil)
+			if err != nil {
+				return err
+			}
+			defer resp.Body.Close()
+			next = nextLink(resp.Header.Get("Link"))
+			return json.NewDecoder(io.LimitReader(resp.Body, 64<<20)).Decode(&page)
+		})
+		if err != nil {
+			return all, err
+		}
+		all = append(all, page.Repositories...)
+		path = next
+	}
+	return all, nil
+}
+
+// nextLink 解析 `</v2/_catalog?last=x&n=1000>; rel="next"`，只接受本仓库的相对路径。
+func nextLink(h string) string {
+	if h == "" || !strings.Contains(h, `rel="next"`) {
+		return ""
+	}
+	i, j := strings.Index(h, "<"), strings.Index(h, ">")
+	if i < 0 || j <= i+1 {
+		return ""
+	}
+	p := h[i+1 : j]
+	if u, err := url.Parse(p); err == nil && u.IsAbs() {
+		p = u.RequestURI()
+	}
+	if !strings.HasPrefix(p, "/v2/") {
+		return ""
+	}
+	return p
+}
+
 func (c *Client) do(ctx context.Context, method, repo, path string, hdr http.Header) (*http.Response, error) {
 	for try := 0; try < 2; try++ {
-		req, err := http.NewRequestWithContext(ctx, method, "https://"+c.Host+path, nil)
+		req, err := http.NewRequestWithContext(ctx, method, c.baseURL()+path, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -199,7 +253,9 @@ func (c *Client) do(ctx context.Context, method, repo, path string, hdr http.Hea
 			req.Header[k] = v
 		}
 		req.Header.Set("User-Agent", c.UserAgent)
-		if tok := c.token(repo); tok != "" {
+		if tok := c.token(repo); tok == basicToken {
+			req.SetBasicAuth(c.Username, c.Password)
+		} else if tok != "" {
 			req.Header.Set("Authorization", "Bearer "+tok)
 		}
 		resp, err := c.HTTP.Do(req)
@@ -227,6 +283,16 @@ func (c *Client) do(ctx context.Context, method, repo, path string, hdr http.Hea
 	return nil, ErrNotFound
 }
 
+func (c *Client) baseURL() string {
+	if c.Scheme == "http" {
+		return "http://" + c.Host
+	}
+	return "https://" + c.Host
+}
+
+// basicToken 是 tokens 中的特殊值：该仓库使用 Basic 认证（直接带用户名密码，不换 token）
+const basicToken = "basic:"
+
 func (c *Client) token(repo string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -235,8 +301,18 @@ func (c *Client) token(repo string) string {
 
 var challengeParam = regexp.MustCompile(`(\w+)="([^"]*)"`)
 
-// authenticate 解析 `Bearer realm="...",service="...",scope="..."` 并匿名换取 token。
+// authenticate 解析 `Bearer realm="...",service="...",scope="..."` 并换取 token（配置了用户名时带上凭据，否则匿名）。
+// Basic 认证的仓库（部分内网仓库）在配置了用户名时直接带凭据访问。
 func (c *Client) authenticate(ctx context.Context, repo, challenge string) error {
+	if strings.HasPrefix(strings.ToLower(challenge), "basic") {
+		if c.Username == "" {
+			return ErrNotFound // 需要登录：对匿名用户而言与不存在无法区分
+		}
+		c.mu.Lock()
+		c.tokens[repo] = basicToken
+		c.mu.Unlock()
+		return nil
+	}
 	if !strings.HasPrefix(strings.ToLower(challenge), "bearer ") {
 		return fmt.Errorf("不支持的认证方式：%q", challenge)
 	}
@@ -245,18 +321,26 @@ func (c *Client) authenticate(ctx context.Context, repo, challenge string) error
 		params[strings.ToLower(m[1])] = m[2]
 	}
 	realm, err := url.Parse(params["realm"])
-	if err != nil || realm.Scheme != "https" {
+	// 认证地址必须是 HTTPS；仓库本身走 HTTP 时（内网）才允许 HTTP 认证地址
+	if err != nil || !(realm.Scheme == "https" || realm.Scheme == "http" && c.Scheme == "http") {
 		return fmt.Errorf("认证地址无效：%q", params["realm"])
 	}
 	q := realm.Query()
 	if s := params["service"]; s != "" {
 		q.Set("service", s)
 	}
-	q.Set("scope", "repository:"+repo+":pull")
+	scope := "repository:" + repo + ":pull"
+	if repo == catalogScope {
+		scope = catalogScope
+	}
+	q.Set("scope", scope)
 	realm.RawQuery = q.Encode()
 
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, realm.String(), nil)
 	req.Header.Set("User-Agent", c.UserAgent)
+	if c.Username != "" {
+		req.SetBasicAuth(c.Username, c.Password)
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err

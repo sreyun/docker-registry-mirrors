@@ -53,7 +53,7 @@ func runImage(args []string) error {
 		}
 	}
 
-	client := registry.New(host)
+	client := f.client(host)
 	var failed []string
 	for i, ref := range refs {
 		in := pos[i]

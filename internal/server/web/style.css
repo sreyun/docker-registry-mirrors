@@ -1,0 +1,60 @@
+:root {
+  --bg: #f6f7f9; --card: #fff; --fg: #1f2328; --muted: #656d76; --line: #d8dee4;
+  --accent: #0969da; --ok: #1a7f37; --bad: #cf222e; --warn: #9a6700; --code: #f3f4f6;
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d1117; --card: #161b22; --fg: #e6edf3; --muted: #8d96a0; --line: #30363d;
+    --accent: #4493f8; --ok: #3fb950; --bad: #f85149; --warn: #d29922; --code: #1f242c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); }
+header { display: flex; align-items: center; gap: 24px; padding: 10px 24px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
+header nav { display: flex; gap: 4px; }
+header nav a { color: var(--fg); text-decoration: none; padding: 6px 12px; border-radius: 6px; }
+header nav a.active { background: var(--code); font-weight: 600; }
+.token { margin-left: auto; }
+main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+h3 { font-size: 14px; margin: 18px 0 8px; }
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.row h2 { margin: 0; }
+.grow { flex: 1; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+textarea, input[type=search], input[type=password] { width: 100%; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; resize: vertical; margin-bottom: 10px; }
+input[type=search] { width: 240px; }
+input[type=password] { width: 200px; }
+button { font: inherit; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 6px 16px; cursor: pointer; }
+button.secondary { background: transparent; color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+pre { background: var(--code); padding: 10px 12px; border-radius: 6px; overflow-x: auto; margin: 8px 0; }
+pre code { background: none; padding: 0; }
+pre.log { max-height: 520px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
+pre.input { white-space: pre-wrap; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 12px; }
+tbody tr.link { cursor: pointer; }
+tbody tr.link:hover { background: var(--bg); }
+td.input { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; word-break: break-all; }
+.badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; }
+.s-queued { color: var(--muted); } .s-running { color: var(--warn); } .s-succeeded { color: var(--ok); }
+.s-failed { color: var(--bad); } .s-canceled { color: var(--muted); }
+.report h3 { border-top: 1px solid var(--line); padding-top: 12px; }
+.report h3:first-child { border-top: 0; padding-top: 0; }
+.report blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.back { text-decoration: none; color: var(--accent); }
+a { color: var(--accent); }
+.copy { font-size: 12px; padding: 2px 8px; }
+td.cmd code { word-break: break-all; }
+.tags code { margin-right: 4px; display: inline-block; margin-bottom: 2px; }
+@media (max-width: 700px) {
+  header { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  .token { margin-left: 0; width: 100%; } input[type=password] { width: 100%; }
+  th:nth-child(5), td:nth-child(5) { display: none; }
+}

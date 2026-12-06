@@ -1,0 +1,7 @@
+.git
+dist
+deploy
+**/*_test.go
+*.md
+images.json
+IMAGES.md

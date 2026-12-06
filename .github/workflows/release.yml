@@ -109,3 +109,48 @@ jobs:
           xargs -n 10 < urls.txt | while read -r batch; do
             gh workflow run file-sync.yml -R "$GITHUB_REPOSITORY" -f urls="$batch" < /dev/null
           done
+
+  # 私有化同步服务镜像（deploy/docker-compose.yml 使用）：多架构构建后推送到 SWR 并设为公开，国内可直接拉取
+  server-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 登录 SWR
+        if: github.event_name == 'push'
+        env:
+          AK: ${{ secrets.HW_ACCESS_KEY }}
+          SK: ${{ secrets.HW_SECRET_KEY }}
+          REGISTRY: ${{ vars.REGISTRY }}
+        run: bash .github/scripts/swr-login.sh "$REGISTRY"
+
+      - name: 构建并推送
+        env:
+          REGISTRY: ${{ vars.REGISTRY }}
+          NAMESPACE: ${{ vars.NAMESPACE }}
+          PUSH: ${{ github.event_name == 'push' }}
+        run: |
+          ver=${GITHUB_REF_NAME#v}
+          [ "$PUSH" = true ] || ver=snapshot
+          img="$REGISTRY/$NAMESPACE/swr-mirror-server"
+          # provenance 关闭：避免清单里出现 unknown/unknown 的构建证明条目
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance=false \
+            --build-arg VERSION="$ver" --build-arg COMMIT="${GITHUB_SHA::7}" \
+            -t "$img:$ver" $([ "$PUSH" = true ] && echo "-t $img:latest --push") .
+          echo "已构建 $img:$ver"
+
+      - name: 设为公开
+        if: github.event_name == 'push'
+        env:
+          REGISTRY: ${{ vars.REGISTRY }}
+          NAMESPACE: ${{ vars.NAMESPACE }}
+          HW_AK: ${{ secrets.HW_ACCESS_KEY }}
+          HW_SK: ${{ secrets.HW_SECRET_KEY }}
+        run: |
+          go build -o /usr/local/bin/swr-mirror ./cmd/swr-mirror
+          swr-mirror swr set-public swr-mirror-server

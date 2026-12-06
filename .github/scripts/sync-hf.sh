@@ -20,6 +20,12 @@ MAX_BYTES=$(( ${HF_MAX_GB:-40} * 1024 * 1024 * 1024 ))
 MODELPACK_TYPE=application/vnd.cncf.model.manifest.v1+json # CNCF ModelPack 清单的 artifactType
 NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$'
 REV_RE='^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$'
+# 下载地址：私有化部署可指向镜像站（HF_ENDPOINT=https://hf-mirror.com，由同步服务转为 HF_ENDPOINT_SYNC）
+HF_BASE=${HF_ENDPOINT_SYNC:-https://huggingface.co}
+[[ $HF_BASE =~ ^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._/-]*)?$ ]] || HF_BASE=https://huggingface.co
+HF_BASE=${HF_BASE%/}
+HF_AUTH=() # 受限模型需要 HF_TOKEN（已在 HuggingFace 页面同意许可）
+[ -n "${HF_TOKEN:-}" ] && HF_AUTH=(-H "Authorization: Bearer $HF_TOKEN")
 
 # 输入 → org/name@rev；支持 huggingface.co / hf.co 网址、/tree/<分支> 与 @<分支>
 # 由 swr-mirror 完成，与命令行工具（internal/names.HF）共用同一套规则
@@ -87,7 +93,7 @@ sync() {
     : > "$tmp/layers"
 
     # 已是 ModelPack 格式的同一提交：跳过；旧格式（v1.1 及以前）：复用已有文件，只重新生成清单完成升级
-    existing=$(oras manifest fetch "$R:$commit" 2>/dev/null || true)
+    existing=$(oras manifest fetch "${ORAS_T[@]}" "$R:$commit" 2>/dev/null || true)
     if [ -n "$existing" ] && grep -q "\"artifactType\":\"$MODELPACK_TYPE\"" <<<"$existing"; then
       status="目标仓库已有该提交，跳过上传"
       total=$(awk -F'\t' '$1=="file"{s+=$3} END{print s+0}' "$tmp/plan")
@@ -98,18 +104,18 @@ sync() {
       while IFS=$'\t' read -r -u 3 kind path size sha; do
         [ "$kind" = file ] || continue
         nfiles=$((nfiles + 1))
-        if [ "$sha" != - ] && oras blob fetch --descriptor "$R@sha256:$sha" > /dev/null 2>&1; then
+        if [ "$sha" != - ] && oras blob fetch "${ORAS_T[@]}" --descriptor "$R@sha256:$sha" > /dev/null 2>&1; then
           reused=$((reused + 1)); echo "已存在：$path"
         else
           echo "下载：$path（$(human "$size")）"
           rm -f "$tmp/blob"
-          if ! curl -fsSL --retry 5 --retry-all-errors -o "$tmp/blob" "https://huggingface.co/$name/resolve/$commit/$path" 2> "$tmp/err"; then
+          if ! curl -fsSL --retry 5 --retry-all-errors "${HF_AUTH[@]}" -o "$tmp/blob" "$HF_BASE/$name/resolve/$commit/$path" 2> "$tmp/err"; then
             err="下载 $path 失败：$(clean "$(tail -1 "$tmp/err")")"; break
           fi
           got=$(sha256sum "$tmp/blob" | cut -c1-64)
           if [ "$sha" != - ] && [ "$got" != "$sha" ]; then err="$path 校验失败"; break; fi
           sha=$got size=$(stat -c %s "$tmp/blob")
-          if ! timeout 60m oras blob push "$R@sha256:$sha" "$tmp/blob" > /dev/null 2> "$tmp/err"; then
+          if ! timeout 60m oras blob push "${ORAS_T[@]}" "$R@sha256:$sha" "$tmp/blob" > /dev/null 2> "$tmp/err"; then
             err="推送 $path 失败：$(clean "$(grep -m1 -iE 'error|denied|timeout' "$tmp/err" || tail -1 "$tmp/err")")"; break
           fi
           rm -f "$tmp/blob"
@@ -124,8 +130,8 @@ sync() {
         while IFS= read -r l; do [ -n "$l" ] && lic+=(--license "$l"); done < <(awk -F'\t' '$1=="license"{print $2}' "$tmp/plan")
         if cfgdigest=$(swr-mirror modelpack build --name "$name" --commit "$commit" --source "https://huggingface.co/$name/tree/$commit" \
              "${lic[@]}" --layers "$tmp/layers" --out "$tmp/mp" 2> "$tmp/err"); then
-          oras blob push "$R@sha256:$cfgdigest" "$tmp/mp/config.json" > /dev/null 2> "$tmp/err" &&
-            oras manifest push "$R:$commit" "$tmp/mp/manifest.json" > /dev/null 2>> "$tmp/err" ||
+          oras blob push "${ORAS_T[@]}" "$R@sha256:$cfgdigest" "$tmp/mp/config.json" > /dev/null 2> "$tmp/err" &&
+            oras manifest push "${ORAS_T[@]}" "$R:$commit" "$tmp/mp/manifest.json" > /dev/null 2>> "$tmp/err" ||
             err="推送清单失败：$(clean "$(tail -1 "$tmp/err")")"
         else
           err="生成清单失败：$(clean "$(tail -1 "$tmp/err")")"
@@ -140,9 +146,9 @@ sync() {
     fi
 
     # 分支名标签指向本次提交；提交 sha 标签不可变，可用于固定版本
-    [ "$rev" = "$commit" ] || oras tag "$R:$commit" "$rev" > /dev/null 2>&1 || true
-    local pub="已设为公开，无需登录即可下载"
-    set_public_repo "$repo" || pub="⚠️ 设为公开失败，下载前可能需要登录"
+    [ "$rev" = "$commit" ] || oras tag "${ORAS_T[@]}" "$R:$commit" "$rev" > /dev/null 2>&1 || true
+    local pub
+    pub=$(publish_note "$repo" 下载)
     local extra=""
     if [ -n "${EXTRA_REGISTRY:-}" ]; then # 额外目标：提交 sha 与分支名两个标签都复制（第二次只传清单）
       extra=$(extra_copy "$R:$commit" "$repo:$commit")
@@ -152,19 +158,19 @@ sync() {
     local arg=$name; [ "$rev" = main ] || arg="$name@$rev"
     report+="$(cat <<EOF
 ### ✅ \`huggingface.co/$arg\`
-$status · 共 $(human "$total") · 提交 \`${commit:0:12}\` · $pub
+$status · 共 $(human "$total") · 提交 \`${commit:0:12}\`$pub
 ${extra}
 
 \`\`\`sh
 # 下载到 ./$short（断点续传、逐个校验 sha256）
-curl -fsSL $TOOLS_URL/hf-pull.sh | MIRROR=$REGISTRY/$NAMESPACE bash -s -- $arg
+curl -fsSL $TOOLS_URL/hf-pull.sh | MIRROR=$MIRROR_ARG bash -s -- $arg
 
 # vLLM 本机运行
 vllm serve ./$short --served-model-name $name
 
 # 或者用容器（vllm/vllm-openai 镜像可在本仓库同步）
 docker run --gpus all -p 8000:8000 -v "\$PWD/$short:/models/$short" \\
-  $REGISTRY/$NAMESPACE/docker.io/vllm/vllm-openai:latest --model /models/$short --served-model-name $name
+  $PUB_REG/$NAMESPACE/docker.io/vllm/vllm-openai:latest --model /models/$short --served-model-name $name
 \`\`\`
 
 EOF

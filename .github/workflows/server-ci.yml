@@ -1,0 +1,108 @@
+name: Server CI
+
+# 私有化同步服务（deploy/docker-compose.yml）端到端测试：
+# 构建镜像 → docker compose up → 用命令行工具提交镜像 / 文件 / Ollama / HuggingFace 同步 → 从自带仓库拉回并校验
+on:
+  push:
+    branches: [main]
+    paths: ['Dockerfile', 'deploy/**', 'internal/**', 'cmd/**', '.github/scripts/**', 'tools/**', '.github/workflows/server-ci.yml']
+  pull_request:
+    paths: ['Dockerfile', 'deploy/**', 'internal/**', 'cmd/**', '.github/scripts/**', 'tools/**', '.github/workflows/server-ci.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SWR_MIRROR_SERVER: http://localhost:8080
+      SWR_MIRROR_TOKEN: ci-token-0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: 构建镜像
+        run: docker build -t swr-mirror-server:ci --build-arg VERSION=ci .
+
+      - name: 启动
+        working-directory: deploy
+        run: |
+          cp .env.example .env
+          sed -i -e "s|^ADMIN_TOKEN=.*|ADMIN_TOKEN=$SWR_MIRROR_TOKEN|" \
+                 -e 's|^SERVER_IMAGE=.*|SERVER_IMAGE=swr-mirror-server:ci|' \
+                 -e 's|^REGISTRY_IMAGE=.*|REGISTRY_IMAGE=registry:2|' .env
+          docker compose up -d
+          for i in $(seq 60); do curl -fs http://localhost:8080/healthz >/dev/null && break; sleep 1; done
+          curl -fsS http://localhost:8080/api/config | tee config.json
+          jq -e '.mirror == "http://localhost:5000/mirror"' config.json
+
+      - name: 命令行工具
+        run: |
+          go build -o /usr/local/bin/swr-mirror ./cmd/swr-mirror
+          bash .github/scripts/install-tools.sh
+
+      - name: 提交同步并等待完成
+        run: |
+          swr-mirror request --wait busybox:1.37 \
+            https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64 \
+            ollama.com/library/smollm:135m \
+            huggingface.co/hf-internal-testing/tiny-random-gpt2 | tee result.txt
+          grep -q 'docker pull localhost:5000/mirror/docker.io/library/busybox:1.37' result.txt
+          grep -q 'MIRROR=http://localhost:5000/mirror' result.txt
+
+      - name: 从自带仓库拉取
+        run: |
+          swr-mirror image busybox:1.37
+          docker run --rm busybox:1.37 echo "busybox from private mirror ok"
+          swr-mirror file https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64 -o jq --source mirror
+          chmod +x jq && ./jq --version
+          swr-mirror ollama smollm:135m --source mirror --dir "$PWD/models"
+          test -n "$(find models/blobs -name 'sha256-*' -size +1M)"
+          swr-mirror hf hf-internal-testing/tiny-random-gpt2 --source mirror --dir tiny
+          test -s tiny/config.json
+          swr-mirror search busybox | tee search.txt
+          grep -q 'docker.io/library/busybox' search.txt
+
+      - name: 服务提供的客户端脚本（HTTP 仓库）
+        run: |
+          curl -fsSL http://localhost:8080/tools/file-pull.sh | MIRROR=http://localhost:5000/mirror bash -s -- \
+            https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64 jq2
+          cmp jq jq2
+          curl -fsSL http://localhost:8080/tools/hf-pull.sh | MIRROR=http://localhost:5000/mirror bash -s -- hf-internal-testing/tiny-random-gpt2 tiny2
+          cmp tiny/config.json tiny2/config.json
+          curl -fsSL -o swr-mirror-dl http://localhost:8080/dl/swr-mirror-linux-amd64
+          chmod +x swr-mirror-dl && ./swr-mirror-dl version | grep -q 'swr-mirror ci'
+
+      - name: 安全检查
+        run: |
+          # 对外的仓库只读：局域网内无法推送
+          echo test > f.txt
+          if oras push --plain-http localhost:5000/mirror/evil:1 f.txt; then echo "只读仓库不应允许推送"; exit 1; fi
+          # 没有令牌不能提交
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"input":"nginx"}' http://localhost:8080/api/jobs)
+          [ "$code" = 401 ]
+          # 同步脚本拿不到管理令牌
+          ! docker compose -f deploy/docker-compose.yml exec -T server sh -c 'grep -rl ci-token-0123456789 /data/jobs' 2>/dev/null
+
+      - name: 上游不存在时给出建议
+        run: |
+          if swr-mirror request --wait docker.io/library/nonexistent-image-xyz:1 > miss.txt 2>&1; then exit 1; fi
+          cat miss.txt
+          grep -q '上游不存在' miss.txt
+
+      - name: 重启后保留任务记录
+        run: |
+          docker compose -f deploy/docker-compose.yml restart server
+          for i in $(seq 60); do curl -fs http://localhost:8080/healthz >/dev/null && break; sleep 1; done
+          n=$(curl -fsS http://localhost:8080/api/jobs | jq '.jobs | length')
+          echo "任务数：$n"
+          [ "$n" -ge 4 ]
+
+      - name: 日志
+        if: always()
+        run: docker compose -f deploy/docker-compose.yml logs --no-color | tail -200

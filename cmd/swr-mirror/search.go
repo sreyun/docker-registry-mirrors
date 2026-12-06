@@ -77,7 +77,11 @@ func runSearch(args []string) error {
 		if len(tags) > 4 {
 			tags, more = tags[:4], fmt.Sprintf(" 等 %d 个", len(it.Tags))
 		}
-		fmt.Printf("[%s] %s  %s  标签：%s%s\n", kindLabel[it.Kind], it.Source, progress.Human(it.Size), strings.Join(tags, ", "), more)
+		size := "" // 私有化同步服务的清单不含大小
+		if it.Size > 0 {
+			size = "  " + progress.Human(it.Size)
+		}
+		fmt.Printf("[%s] %s%s  标签：%s%s\n", kindLabel[it.Kind], it.Source, size, strings.Join(tags, ", "), more)
 		if cmd := pullCommand(it); cmd != "" {
 			fmt.Printf("    %s\n", cmd)
 		}
@@ -111,6 +115,9 @@ func fetchIndex() (*index, error) {
 	urls := []string{
 		"https://raw.githubusercontent.com/" + repoName() + "/main/images.json",
 		"https://cdn.jsdelivr.net/gh/" + repoName() + "@main/images.json",
+	}
+	if u := serverURL(); u != "" { // 私有化同步服务提供同样格式的清单
+		urls = []string{u + "/api/index.json"}
 	}
 	if u := os.Getenv(envIndexURL); u != "" {
 		urls = []string{u}

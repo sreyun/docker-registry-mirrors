@@ -10,6 +10,8 @@ import (
 	"os"
 	"runtime"
 	"strings"
+
+	"github.com/sreyun/docker-registry-mirrors/internal/registry"
 )
 
 // 由 GoReleaser 通过 -ldflags 注入
@@ -23,6 +25,10 @@ const (
 	envMirror    = "SWR_MIRROR"
 	envRepo      = "SWR_MIRROR_REPO"
 	envIndexURL  = "SWR_MIRROR_INDEX"
+	envServer    = "SWR_MIRROR_SERVER" // 私有化部署的同步服务地址，如 http://192.168.1.10:8080
+	envToken     = "SWR_MIRROR_TOKEN"  // 向私有化服务提交同步请求用的令牌
+	envUser      = "SWR_MIRROR_USERNAME"
+	envPassword  = "SWR_MIRROR_PASSWORD"
 	issueBaseURL = "https://github.com/%s/issues/new"
 )
 
@@ -48,7 +54,8 @@ func init() {
 		{"file", "<GitHub Release 下载地址>", "下载已同步的 GitHub Release 文件", runFile},
 		{"search", "[关键字]", "搜索已同步的镜像、模型与文件", runSearch},
 		{"check", "<名称或地址>...", "检查上游是否存在，写错时给出纠正建议", runCheck},
-		{"request", "<名称或地址>...", "在浏览器中打开同步请求（GitHub Issue）", runRequest},
+		{"request", "<名称或地址>...", "提交同步请求（GitHub Issue，或私有化部署的同步服务）", runRequest},
+		{"serve", "", "运行私有化同步服务（Web 页面 + API，通常用 docker compose 部署）", runServe},
 		{"version", "", "显示版本", func([]string) error {
 			fmt.Printf("swr-mirror %s (%s) %s/%s\n", version, commit, runtime.GOOS, runtime.GOARCH)
 			return nil
@@ -68,7 +75,10 @@ func usage() {
 	}
 	fmt.Fprintf(os.Stderr, `
 通用选项：
-  --mirror <名称或地址>  镜像仓库，预置 huawei，或写成 <域名>/<命名空间>（环境变量 %s）
+  --mirror <名称或地址>  镜像仓库，预置 huawei，或写成 [http://]<域名>/<命名空间>（环境变量 %s）
+
+私有化部署：设置 %s=http://<主机>:8080 后，镜像仓库地址从同步服务自动获取，
+request 直接提交到同步服务（令牌放在 %s）；需要登录的仓库用 %s / %s。
 
 示例：
   swr-mirror image nginx:1.27
@@ -79,7 +89,7 @@ func usage() {
   swr-mirror request vllm/vllm-openai:latest
 
 还没同步的内容，用 swr-mirror request 提交同步请求。项目主页：https://github.com/%s
-`, envMirror, repoName())
+`, envMirror, envServer, envToken, envUser, envPassword, repoName())
 }
 
 func main() {
@@ -106,7 +116,7 @@ func main() {
 		os.Args[1] = "version"
 	}
 	// 内部命令：供同步工作流使用，不在帮助中列出
-	if internal, ok := map[string]func([]string) error{"normalize": runNormalize, "swr": runSWR, "modelpack": runModelpack}[os.Args[1]]; ok {
+	if internal, ok := map[string]func([]string) error{"normalize": runNormalize, "swr": runSWR, "modelpack": runModelpack, "manifest-info": runManifestInfo}[os.Args[1]]; ok {
 		if err := internal(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "错误："+err.Error())
 			os.Exit(1)
@@ -133,6 +143,8 @@ func main() {
 type flags struct {
 	*flag.FlagSet
 	mirror string
+	plain  bool   // 镜像仓库走 HTTP（--mirror http://…）
+	host   string // mirrorTarget 解析出的镜像仓库域名
 }
 
 func newFlags(name, args, summary string) *flags {
@@ -165,20 +177,46 @@ func (f *flags) parse(args []string) ([]string, error) {
 }
 
 // mirrorTarget 解析 --mirror，返回仓库域名与命名空间。
+// 未指定 --mirror 但设置了 SWR_MIRROR_SERVER 时，从私有化同步服务获取镜像仓库地址。
 func (f *flags) mirrorTarget() (host, namespace string, err error) {
 	m := strings.TrimSpace(f.mirror)
+	if m == "" && serverURL() != "" {
+		cfg, err := fetchServerConfig()
+		if err != nil {
+			return "", "", fmt.Errorf("无法从同步服务（%s）获取镜像仓库地址：%w", serverURL(), err)
+		}
+		m = cfg.Mirror
+	}
 	if m == "" {
 		m = "huawei"
 	}
 	if p, ok := mirrorPresets[strings.ToLower(m)]; ok {
 		m = p
 	}
+	if strings.HasPrefix(strings.ToLower(m), "http://") {
+		f.plain = true
+	}
 	m = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(m, "https://"), "http://"), "/")
 	host, namespace, ok := strings.Cut(m, "/")
 	if !ok || host == "" || namespace == "" {
-		return "", "", fmt.Errorf("--mirror 格式应为 <域名>/<命名空间> 或预置名称（%s）", presetNames())
+		return "", "", fmt.Errorf("--mirror 格式应为 [http://]<域名>/<命名空间> 或预置名称（%s）", presetNames())
 	}
+	f.host = host
 	return host, namespace, nil
+}
+
+// client 返回访问 host 的客户端：镜像仓库本身按 --mirror 的协议与 SWR_MIRROR_USERNAME / PASSWORD 访问，
+// 其他来源（Ollama 官方仓库等）匿名走 HTTPS。
+func (f *flags) client(host string) *registry.Client {
+	c := registry.New(host)
+	c.UserAgent = "swr-mirror/" + version
+	if host == f.host {
+		if f.plain {
+			c.Scheme = "http"
+		}
+		c.Username, c.Password = os.Getenv(envUser), os.Getenv(envPassword)
+	}
+	return c
 }
 
 func presetNames() string {
@@ -198,5 +236,8 @@ func repoName() string {
 
 // notSynced 生成"尚未同步"的提示。
 func notSynced(what, requestArg string) error {
+	if serverURL() != "" {
+		return fmt.Errorf("镜像仓库里还没有 %s。\n  提交同步请求：swr-mirror request --wait %s\n  同步完成后重新运行本命令即可", what, requestArg)
+	}
 	return fmt.Errorf("镜像仓库里还没有 %s。\n  提交同步请求：swr-mirror request %s\n  同步完成后重新运行本命令即可", what, requestArg)
 }

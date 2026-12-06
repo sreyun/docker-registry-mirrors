@@ -50,7 +50,7 @@ func runFile(args []string) error {
 		srcName string
 	)
 	if *source != "github" {
-		client := registry.New(host)
+		client := f.client(host)
 		full := ns + "/" + repo
 		m, _, err := client.GetManifest(full, tag, registry.MediaOCIManifest)
 		switch {

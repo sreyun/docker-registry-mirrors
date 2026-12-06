@@ -2,10 +2,28 @@
 # sync-image.sh / sync-file.sh 共用的函数。使用前需设置 LABEL（如 "sync image"）与 KIND（如 "镜像"）。
 # shellcheck disable=SC2034  # 部分变量由引用方使用
 
-REPO=${GITHUB_REPOSITORY:?}
-RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/${REPO}/actions/runs/${GITHUB_RUN_ID:-0}"
+# 两种运行环境：GitHub Actions（结果回复到 issue），或私有化同步服务 swr-mirror serve
+# （GITHUB_EVENT_NAME=local，结果写入 GITHUB_STEP_SUMMARY 指向的任务结果文件，JOB_URL / TOOLS_URL 指向同步服务）。
+REPO=${GITHUB_REPOSITORY:-sreyun/docker-registry-mirrors}
+RUN_URL=${JOB_URL:-"${GITHUB_SERVER_URL:-https://github.com}/${REPO}/actions/runs/${GITHUB_RUN_ID:-0}"}
 ISSUE=${ISSUE_NUMBER:-}
-TOOLS_URL="https://cdn.jsdelivr.net/gh/${REPO}@main/tools" # jsDelivr 国内一般可访问
+TOOLS_URL=${TOOLS_URL:-"https://cdn.jsdelivr.net/gh/${REPO}@main/tools"} # jsDelivr 国内一般可访问
+LOCAL=false; [ "${GITHUB_EVENT_NAME:-}" = local ] && LOCAL=true
+
+# 结果里给用户看的仓库地址：私有化部署时推送用 compose 内部地址（如 registry:5000），客户端用 PUBLIC_REGISTRY
+PUB_REG=${PUBLIC_REGISTRY:-${REGISTRY:-}}
+# 客户端脚本 / 命令行的 MIRROR 写法；HTTP 仓库带 http:// 前缀
+MIRROR_ARG="$PUB_REG/${NAMESPACE:-}"
+[ "${REGISTRY_PLAIN_HTTP:-}" = true ] && MIRROR_ARG="http://$MIRROR_ARG"
+# 把推送地址换成客户端地址
+show() { printf '%s' "$PUB_REG${1#"${REGISTRY:-}"}"; }
+
+# oras 访问目标仓库的参数：HTTP（自带的 registry:2）或自签名证书。skopeo 由 registries.conf 的 insecure 处理
+ORAS_T=() ORAS_TO=()
+if [ "${REGISTRY_PLAIN_HTTP:-}" = true ]; then ORAS_T=(--plain-http) ORAS_TO=(--to-plain-http)
+elif [ "${REGISTRY_INSECURE:-}" = true ]; then ORAS_T=(--insecure) ORAS_TO=(--to-insecure); fi
+
+is_swr() { [[ ${REGISTRY:-} == swr.*.myhuaweicloud.com ]]; }
 
 say() { # 回复到 issue；同时写入运行摘要（手动触发时在 Actions 页面查看）
   local msg=$1
@@ -62,6 +80,13 @@ check_access() {
 # 由 swr-mirror 直接调用 SWR 管理接口（AK/SK 签名），不再依赖无法固定版本的 hcloud。
 set_public_repo() {
   swr-mirror swr set-public "$1" >/dev/null
+}
+
+# 设为公开并输出一句说明（以「 · 」开头，便于直接拼在结果行后面）；$1 仓库名 $2 动作（拉取 / 下载）。
+# 只有华为云 SWR 需要调用接口；registry:2、Harbor 等由仓库自身的权限控制，不输出任何内容。
+publish_note() {
+  is_swr || return 0
+  if set_public_repo "$1"; then printf ' · 已设为公开，无需登录即可%s' "$2"; else printf ' · ⚠️ 设为公开失败，%s前可能需要登录' "$2"; fi
 }
 
 

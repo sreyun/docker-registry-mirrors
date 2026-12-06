@@ -13,9 +13,11 @@ import (
 )
 
 func runRequest(args []string) error {
-	f := newFlags("request", "<名称或地址>...", "在浏览器中打开已填好标题的同步请求（GitHub Issue），按内容自动选择模板")
+	f := newFlags("request", "<名称或地址>...", "提交同步请求：默认在浏览器中打开已填好标题的 GitHub Issue；设置了 SWR_MIRROR_SERVER 时直接提交到私有化同步服务")
 	printOnly := f.Bool("print", false, "只打印链接，不打开浏览器")
 	noCheck := f.Bool("no-check", false, "不检查上游是否存在")
+	wait := f.Bool("wait", false, "私有化同步服务：等待同步完成并显示结果")
+	amd64 := f.Bool("amd64-only", false, "私有化同步服务：镜像只同步 linux/amd64（适合超大镜像）")
 	pos, err := f.parse(args)
 	if err != nil {
 		return err
@@ -23,6 +25,10 @@ func runRequest(args []string) error {
 	if len(pos) == 0 {
 		f.Usage()
 		return flag2help()
+	}
+	// 私有化部署：上游检查由同步服务完成（服务端可以走代理，客户端所在内网可能访问不了上游）
+	if serverURL() != "" {
+		return requestViaServer(pos, *wait, !*amd64)
 	}
 
 	// 先检查上游：名字写错是同步失败最常见的原因，在提交前拦下来并给出建议
@@ -73,23 +79,11 @@ func runRequest(args []string) error {
 	return nil
 }
 
+// classify 返回输入对应的 Issue 模板与标题。
 func classify(in string) (template, title string, err error) {
-	s := strings.TrimSpace(in)
-	low := strings.ToLower(s)
-	switch {
-	case strings.Contains(low, "github.com/") && strings.Contains(low, "/releases/download/"):
-		u, _, _, _, err := names.File(s)
-		return "sync-file.yml", u, err
-	case strings.Contains(low, "huggingface.co/") || strings.HasPrefix(low, "hf.co/"):
-		name, rev, err := names.HF(s)
-		if rev != "main" {
-			name += "@" + rev
-		}
-		return "sync-model.yml", "huggingface.co/" + name, err
-	default:
-		ref, err := names.Image(s)
-		return "sync-image.yml", ref, err
-	}
+	kind, title, err := names.Classify(in)
+	tmpl := map[string]string{names.KindImage: "sync-image.yml", names.KindHF: "sync-model.yml", names.KindFile: "sync-file.yml"}[kind]
+	return tmpl, title, err
 }
 
 func openBrowser(link string) error {

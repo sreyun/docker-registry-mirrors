@@ -35,8 +35,13 @@ case $ref in sha256:*) dest_ref="$dest@$ref" ;; *) dest_ref="$dest:$ref" ;; esac
 
 plain=()
 if [ "${EXTRA_PLAIN_HTTP:-}" = true ]; then plain=(--to-plain-http); fi
+# 主目标本身是 HTTP / 自签名证书的内网仓库时（私有化部署），读取源也要相应处理
+if [ "${REGISTRY_PLAIN_HTTP:-}" = true ]; then plain+=(--from-plain-http)
+elif [ "${REGISTRY_INSECURE:-}" = true ]; then plain+=(--from-insecure); fi
 if [ -n "${EXTRA_USERNAME:-}" ]; then
-  printf '%s' "${EXTRA_PASSWORD:-}" | oras login "$EXTRA_REGISTRY" -u "$EXTRA_USERNAME" --password-stdin ${plain:+--plain-http} >/dev/null
+  login_plain=()
+  [ "${EXTRA_PLAIN_HTTP:-}" = true ] && login_plain=(--plain-http)
+  printf '%s' "${EXTRA_PASSWORD:-}" | oras login "$EXTRA_REGISTRY" -u "$EXTRA_USERNAME" --password-stdin "${login_plain[@]}" >/dev/null
 fi
 err=$(mktemp)
 trap 'rm -f "$err"' EXIT
