@@ -206,7 +206,12 @@ jobs:
           ! grep -q ci-hook-secret settings.json
           [ "$(docker compose -f deploy/docker-compose.yml exec -T server stat -c %a /data/settings.json)" = 600 ]
           hid=$(jq -r '.notify[0].id' settings.json)
-          api -X POST http://localhost:8080/api/settings/notify/test -d "{\"id\":\"$hid\",\"type\":\"webhook\",\"events\":[\"succeeded\"]}"
+          # 接收端容器刚启动，等它开始监听
+          for i in $(seq 30); do
+            curl -sS -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' -o test.json -w '%{http_code}'               -d "{\"id\":\"$hid\",\"type\":\"webhook\",\"events\":[\"succeeded\"]}" http://localhost:8080/api/settings/notify/test > code.txt || true
+            [ "$(cat code.txt)" = 200 ] && break; sleep 1
+          done
+          cat test.json; [ "$(cat code.txt)" = 200 ]
 
           # 禁止的跳过；允许的直接同步；其余等待审批（提交令牌不能审批）
           sub -X POST http://localhost:8080/api/jobs -d '{"input":"nginx:1.27 alpine:3.20 quay.io/prometheus/busybox:latest"}' | tee pol.json
