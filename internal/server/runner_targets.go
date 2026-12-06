@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/sreyun/docker-registry-mirrors/internal/targets"
+	"github.com/sreyun/docker-registry-mirrors/internal/upstream"
 )
 
 // prepareTargets 在任务开始前准备全部启用的目标：凭据写入 DOCKER_CONFIG、HTTP / 自签名仓库写入 registries.conf、
@@ -59,7 +60,7 @@ func (r *Runner) writeRegistriesConf(set targets.Set) error {
 			fmt.Fprintf(&b, "\n[[registry]]\nlocation = %q\ninsecure = true\n", t.Registry)
 		}
 	}
-	if m := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(os.Getenv("DOCKERHUB_MIRROR")), "https://"), "http://"), "/"); m != "" {
+	if m := upstream.DockerHubMirror(); m != "" {
 		if !hostRE.MatchString(strings.SplitN(m, "/", 2)[0]) {
 			return fmt.Errorf("DOCKERHUB_MIRROR 不合法：%q", m)
 		}

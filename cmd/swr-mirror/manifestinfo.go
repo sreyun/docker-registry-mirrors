@@ -135,5 +135,13 @@ func repoOf(ref string) string {
 func skopeoRaw(args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	return exec.CommandContext(ctx, "skopeo", append([]string{"inspect", "--retry-times", "2"}, args...)...).Output()
+	var global []string
+	// 同步服务生成的 registries.conf（Docker Hub 镜像源等）：部分发行版的 skopeo 不读取这个环境变量
+	if conf := os.Getenv("CONTAINERS_REGISTRIES_CONF"); conf != "" {
+		if _, err := os.Stat(conf); err == nil {
+			global = []string{"--registries-conf", conf}
+		}
+	}
+	args = append(append(global, "inspect", "--retry-times", "2"), args...)
+	return exec.CommandContext(ctx, "skopeo", args...).Output()
 }

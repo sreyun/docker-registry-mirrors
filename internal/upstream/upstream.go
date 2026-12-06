@@ -45,11 +45,23 @@ var (
 const maxSuggestions = 5
 
 // RegistryHost 把镜像名里的域名换成实际的 Registry 地址（docker.io → registry-1.docker.io）。
+// 设置了 DOCKERHUB_MIRROR 时 Docker Hub 改走镜像源（访问不了 Docker Hub 的内网环境）；
+// 订阅需要读取标签列表，部分镜像源关闭了这个接口。
 func RegistryHost(host string) string {
 	if host == "docker.io" {
+		if m := DockerHubMirror(); m != "" && !strings.Contains(m, "/") {
+			return m
+		}
 		return "registry-1.docker.io"
 	}
 	return host
+}
+
+// DockerHubMirror 返回 DOCKERHUB_MIRROR 配置的镜像源（去掉协议与结尾的 /）。
+func DockerHubMirror() string {
+	m := strings.TrimSpace(os.Getenv("DOCKERHUB_MIRROR"))
+	m = strings.TrimPrefix(strings.TrimPrefix(m, "https://"), "http://")
+	return strings.TrimSuffix(m, "/")
 }
 
 // CheckImage 检查规范化后的镜像引用（也适用于 registry.ollama.ai 的 Ollama 模型）。

@@ -118,3 +118,17 @@ func TestCheckHF(t *testing.T) {
 		t.Fatalf("misspelled model: %+v", r)
 	}
 }
+
+func TestRegistryHostMirror(t *testing.T) {
+	for _, c := range []struct{ env, host, want string }{
+		{"", "docker.io", "registry-1.docker.io"},
+		{"https://docker.1ms.run/", "docker.io", "docker.1ms.run"},
+		{"docker.1ms.run", "ghcr.io", "ghcr.io"},
+		{"mirror.example.com/v", "docker.io", "registry-1.docker.io"}, // 带路径的镜像源不支持直接访问
+	} {
+		t.Setenv("DOCKERHUB_MIRROR", c.env)
+		if got := RegistryHost(c.host); got != c.want {
+			t.Errorf("DOCKERHUB_MIRROR=%q RegistryHost(%q) = %q, want %q", c.env, c.host, got, c.want)
+		}
+	}
+}

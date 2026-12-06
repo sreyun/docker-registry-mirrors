@@ -101,7 +101,7 @@ sync() {
   trap 'rm -rf "${tmp:-}"' EXIT
   setup_targets # GitHub 版配置了多个目标仓库（SYNC_TARGETS）时登录并确定主目标
 
-  local img path prepo trepo target status info archs size bytes digest model usage hint
+  local img path prepo trepo target status info archs size bytes digest tdigest model usage hint
   while IFS= read -r img; do
     [ -n "$img" ] || continue
     if ! [[ $img =~ $REF_RE ]]; then # 纵深防御：prepare 已校验，这里再查一次
@@ -119,7 +119,7 @@ sync() {
     if $model; then
       oras manifest fetch "$img" > "$tmp/src.json" 2> "$tmp/err"
     else
-      skopeo inspect --retry-times 3 --raw "docker://$img" > "$tmp/src.json" 2> "$tmp/err"
+      "${SKOPEO[@]}" inspect --retry-times 3 --raw "docker://$img" > "$tmp/src.json" 2> "$tmp/err"
     fi || {
       hint=$(inspect_hint "$img" "$(cat "$tmp/err")")
       report+="### ❌ \`$img\`"$'\n'"$hint"$'\n\n'
@@ -139,7 +139,8 @@ sync() {
       fail=$((fail + 1)); echo "::endgroup::"; continue
     fi
 
-    if skopeo inspect --retry-times 2 "${SKOPEO_T[@]}" --raw "docker://$target" > "$tmp/dst.json" 2>/dev/null &&
+    tdigest=$digest
+    if "${SKOPEO[@]}" inspect --retry-times 2 "${SKOPEO_T[@]}" --raw "docker://$target" > "$tmp/dst.json" 2>/dev/null &&
        [ "$(skopeo manifest-digest "$tmp/dst.json")" = "$digest" ]; then
       status="目标仓库已有相同摘要的镜像，跳过复制"
     else
@@ -147,8 +148,8 @@ sync() {
         timeout 120m oras copy "${ORAS_TO[@]}" "$img" "$target" > /dev/null 2> "$tmp/err"
       else
         # --preserve-digests 保证与源镜像摘要一致；源镜像格式需要转换时会失败，此时退回普通复制
-        timeout 120m skopeo copy --retry-times 3 "${SKOPEO_DST[@]}" --multi-arch "$multi" --preserve-digests "docker://$img" "docker://$target" 2> "$tmp/err" ||
-          timeout 120m skopeo copy --retry-times 3 "${SKOPEO_DST[@]}" --multi-arch "$multi" "docker://$img" "docker://$target" 2> "$tmp/err"
+        timeout 120m "${SKOPEO[@]}" copy --retry-times 3 "${SKOPEO_DST[@]}" --multi-arch "$multi" --preserve-digests "docker://$img" "docker://$target" 2> "$tmp/err" ||
+          timeout 120m "${SKOPEO[@]}" copy --retry-times 3 "${SKOPEO_DST[@]}" --multi-arch "$multi" "docker://$img" "docker://$target" 2> "$tmp/err"
       fi || {
         hint="复制失败：$(clean "$(grep -m1 -iE 'error|denied|timeout|reset' "$tmp/err" || tail -1 "$tmp/err")")"
         report+="### ❌ \`$img\`"$'\n'"$hint"$'\n\n'
@@ -156,6 +157,11 @@ sync() {
         fail=$((fail + 1)); echo "::endgroup::"; continue
       }
       status="同步完成"
+      # 只同步了部分架构（或格式经过转换）时，目标仓库里的清单摘要与源镜像不同：结果记录目标中的实际摘要，
+      # 漏洞扫描与按摘要拉取都用它
+      if ! $model && "${SKOPEO[@]}" inspect --retry-times 2 "${SKOPEO_T[@]}" --raw "docker://$target" > "$tmp/dst.json" 2>/dev/null; then
+        tdigest=$(skopeo manifest-digest "$tmp/dst.json") || tdigest=$digest
+      fi
     fi
     # 一并复制 cosign 签名、证明与 SBOM（sha256-<摘要>.sig/.att/.sbom 标签），下游可以照常校验签名。
     # 只同步了部分架构时摘要已经改变，签名对不上，不复制。
@@ -163,8 +169,8 @@ sync() {
     if [ "${COPY_SIGNATURES:-}" = true ] && ! $model && [ "$multi" = all ]; then
       for suf in sig att sbom; do
         stag="sha256-${digest#sha256:}.$suf"
-        skopeo inspect --retry-times 2 --raw "docker://$(repo_of "$img"):$stag" > /dev/null 2>&1 || continue
-        if skopeo copy --retry-times 3 "${SKOPEO_DST[@]}" --preserve-digests "docker://$(repo_of "$img"):$stag" "docker://$(repo_of "$target"):$stag" > /dev/null 2> "$tmp/err"; then
+        "${SKOPEO[@]}" inspect --retry-times 2 --raw "docker://$(repo_of "$img"):$stag" > /dev/null 2>&1 || continue
+        if "${SKOPEO[@]}" copy --retry-times 3 "${SKOPEO_DST[@]}" --preserve-digests "docker://$(repo_of "$img"):$stag" "docker://$(repo_of "$target"):$stag" > /dev/null 2> "$tmp/err"; then
           sigs+=" $suf"
           extra_copy "$(repo_of "$target"):$stag" "$(repo_of "$path"):$stag" > /dev/null || true
         else
@@ -200,8 +206,8 @@ docker-compose：\`image: $show_target\`
 EOF
 )"
     fi
-    result ok "$img" "$($model && echo model || echo image)" "$target" "$digest" "$bytes"
-    report+="### ✅ \`$img\`"$'\n'"$status · 类型/架构：$archs · 大小约 $size$pub"$'\n'"摘要 \`$digest\`"$'\n'"${extra:+$extra$'\n'}"$'\n'"$usage"$'\n\n'
+    result ok "$img" "$($model && echo model || echo image)" "$target" "$tdigest" "$bytes"
+    report+="### ✅ \`$img\`"$'\n'"$status · 类型/架构：$archs · 大小约 $size$pub"$'\n'"摘要 \`$tdigest\`"$'\n'"${extra:+$extra$'\n'}"$'\n'"$usage"$'\n\n'
     ok=$((ok + 1))
     echo "::endgroup::"
   done <<< "${IMAGES:-}"

@@ -37,6 +37,11 @@ init_target_vars() {
 }
 init_target_vars
 
+# skopeo 命令：Alpine 等发行版的 skopeo 不读取 CONTAINERS_REGISTRIES_CONF 环境变量，同步服务生成的
+# registries.conf（Docker Hub 镜像源、内网 HTTP 仓库）需要用 --registries-conf 显式指定
+SKOPEO=(skopeo)
+[ -n "${CONTAINERS_REGISTRIES_CONF:-}" ] && [ -f "$CONTAINERS_REGISTRIES_CONF" ] && SKOPEO+=(--registries-conf "$CONTAINERS_REGISTRIES_CONF")
+
 # GitHub 版配置了 SYNC_TARGETS（多个目标）时：登录全部目标、准备 Harbor 项目，并把主目标写入 REGISTRY 等变量。
 # 只在 sync 阶段调用（prepare 阶段拿不到任何密钥）。
 setup_targets() {
