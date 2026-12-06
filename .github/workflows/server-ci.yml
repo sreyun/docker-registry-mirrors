@@ -225,6 +225,7 @@ jobs:
 
           # 结构化结果：摘要、大小、漏洞扫描与 SBOM
           curl -fsS "http://localhost:8080/api/jobs/$run" | tee run.json | jq '.results'
+          curl -fsS "http://localhost:8080/api/jobs/$run/log" | jq -r .text | grep -v '^\s*$' | grep -A40 -m1 -E 'panic|漏洞扫描' || true
           jq -e '.results[0].ok and (.results[0].digest | startswith("sha256:")) and .results[0].size > 0' run.json
           jq -e '(.results[0].scan.error // "") == "" and .results[0].scan.report != null and .results[0].scan.sbom != null' run.json
           jq -r .report run.json | grep -q '漏洞扫描（Trivy）'
