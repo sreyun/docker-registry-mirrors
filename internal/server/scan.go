@@ -80,9 +80,16 @@ func (r *Runner) scanResults(ctx context.Context, j *Job, dir string, primary ta
 		}
 		args = append(args, ref)
 		out := &ScanResult{}
-		sctx, cancel := context.WithTimeout(ctx, 40*time.Minute)
-		err := r.trivy(sctx, j, logw, args...)
-		cancel()
+		var err error
+		for try := 0; try < 2; try++ { // 失败时重试一次（漏洞库下载中断等）
+			sctx, cancel := context.WithTimeout(ctx, 40*time.Minute)
+			err = r.trivy(sctx, j, logw, args...)
+			cancel()
+			if err == nil || ctx.Err() != nil {
+				break
+			}
+			fmt.Fprintf(logw, "扫描失败，重试：%v\n", err)
+		}
 		if err == nil {
 			out.Counts, err = countVulns(filepath.Join(dir, report))
 		}
@@ -134,7 +141,9 @@ func (r *Runner) trivy(ctx context.Context, j *Job, logw io.Writer, args ...stri
 		env = append(env, kv)
 	}
 	noProxy := joinList(os.Getenv("NO_PROXY"), os.Getenv("no_proxy"), r.targetHosts(), "localhost", "127.0.0.1")
-	env = append(env, "NO_PROXY="+noProxy, "no_proxy="+noProxy, "DOCKER_CONFIG="+r.authDir, "TMPDIR="+r.jobTmp(j.ID))
+	env = append(env, "NO_PROXY="+noProxy, "no_proxy="+noProxy, "DOCKER_CONFIG="+r.authDir, "TMPDIR="+r.jobTmp(j.ID),
+		// 下载漏洞库时 HTTP/2 偶尔会让 Trivy 崩溃（Go 的 http2 客户端 panic），改用 HTTP/1.1
+		"GODEBUG=http2client=0")
 	cmd.Env = env
 	stderr := &tailBuffer{n: 4096}
 	cmd.Stdout = logw
