@@ -66,11 +66,16 @@ type Target struct {
 
 var (
 	hostRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$`)
-	nsRE   = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*$`)
-	idRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
-	pathRE = regexp.MustCompile(`^[a-z0-9]+([._:/-][a-z0-9]+)*$`)
-	refRE  = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|sha256:[a-f0-9]{64})$`)
-	akRE   = regexp.MustCompile(`^[A-Za-z0-9]{8,128}$`)
+	// 命名空间：与 Docker 仓库名的路径段规则一致（分隔符 . _ __ 与连续的 -）
+	nsRE = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$`)
+	// 客户端地址：域名[:端口]，或 [IPv6][:端口]
+	publicHostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9.-]*[a-z0-9])?|\[[0-9a-f:.]+\])(:[0-9]{1,5})?$`)
+	// 逻辑路径只用于拼接参数：放宽到 Docker 允许的全部字符（含 __、--、域名端口），只排除会被当成选项或越级的写法
+	pathRE     = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,254}$`)
+	hashTailRE = regexp.MustCompile(`-[0-9a-f]{16}$`)
+	idRE       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	refRE      = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|sha256:[a-f0-9]{64})$`)
+	akRE       = regexp.MustCompile(`^[A-Za-z0-9]{8,128}$`)
 )
 
 // DetectType 按仓库地址猜测类型。
@@ -133,7 +138,7 @@ func (t *Target) Validate() error {
 		return fmt.Errorf("仓库地址不合法：%q（只写域名[:端口]，命名空间单独填写）", t.Registry)
 	}
 	if !nsRE.MatchString(t.Namespace) {
-		return fmt.Errorf("命名空间不合法：%q（小写字母、数字与 . _ -）", t.Namespace)
+		return fmt.Errorf("命名空间不合法：%q（小写字母、数字，分隔符 . _ __ -）", t.Namespace)
 	}
 	if t.Layout != LayoutNested && t.Layout != LayoutFlat {
 		return fmt.Errorf("路径布局只能是 nested 或 flat：%q", t.Layout)
@@ -150,7 +155,7 @@ func (t *Target) Validate() error {
 	if (t.AK != "" || t.SK != "") && (!akRE.MatchString(t.AK) || !akRE.MatchString(t.SK)) {
 		return errors.New("AK / SK 格式不正确")
 	}
-	if t.PublicRegistry != "" && !hostRE.MatchString(strings.ToLower(trimScheme(t.PublicRegistry))) {
+	if t.PublicRegistry != "" && !publicHostRE.MatchString(strings.ToLower(trimScheme(t.PublicRegistry))) {
 		return fmt.Errorf("客户端地址不合法：%q", t.PublicRegistry)
 	}
 	return nil
@@ -176,20 +181,30 @@ func (t *Target) Ref(path, ref string) string {
 	return t.Registry + "/" + t.Namespace + "/" + t.Repo(path) + sep + ref
 }
 
-// Flat 把多级路径压平成一级仓库名：/ 与 : 换成 _；超过 64 个字符时截断并加哈希保证唯一。
-// 客户端（swr-mirror、下载脚本）使用同样的规则计算地址，修改时必须同步。
+// Flat 把多级路径压平成一级仓库名：/ 与 : 换成 _。
+// 以下情况在末尾加上「-<路径 sha256 前 16 位>」保证不同路径不会得到同一个名字：
+//   - 原路径本身含 _（否则 foo/bar_x 与 foo_bar/x 会撞名）
+//   - 压平后的名字恰好以「-16 位十六进制」结尾（防止伪造成别的路径加哈希后的名字）
+//   - 超过 64 个字符（个人版仓库名的长度上限），此时保留前 47 个字符
+//
+// 其余路径（绝大多数）只做替换，与之前的版本一致。客户端（swr-mirror、下载脚本）使用同样的规则，修改时必须同步。
 func Flat(path string) string {
 	r := strings.NewReplacer("/", "_", ":", "_").Replace(path)
-	if len(r) > 64 {
+	if len(r) > 64 || strings.Contains(path, "_") || hashTailRE.MatchString(r) {
 		sum := sha256.Sum256([]byte(path))
-		r = r[:47] + "-" + hex.EncodeToString(sum[:])[:16]
+		if len(r) > 47 {
+			r = r[:47]
+		}
+		r += "-" + hex.EncodeToString(sum[:])[:16]
 	}
 	return r
 }
 
-// ValidPath / ValidRef 校验逻辑路径与标签（来自同步脚本的参数）。
-func ValidPath(p string) bool { return pathRE.MatchString(p) && !strings.Contains(p, "..") }
-func ValidRef(r string) bool  { return refRE.MatchString(r) }
+// ValidPath / ValidRef 校验逻辑路径与标签（来自同步脚本的参数，已由脚本按 Docker 规则校验过；这里只防止注入与越级）。
+func ValidPath(p string) bool {
+	return pathRE.MatchString(p) && !strings.Contains(p, "..") && !strings.Contains(p, "//") && !strings.HasSuffix(p, "/")
+}
+func ValidRef(r string) bool { return refRE.MatchString(r) }
 
 // Credentials 返回登录凭据：华为云只填了 AK/SK 时按 SWR 规则计算长期登录密码。
 func (t *Target) Credentials() (user, pass string) {
@@ -279,6 +294,15 @@ func (s *Set) Prepare() error {
 		}
 		seen[t.ID] = true
 	}
+	// 凭据按仓库地址保存（docker 凭据文件的限制）：同一个地址的启用目标必须使用同一个账号
+	users := map[string]string{}
+	for _, t := range s.Enabled() {
+		u, p := t.Credentials()
+		if prev, ok := users[t.Registry]; ok && prev != u+" "+p {
+			return fmt.Errorf("目标「%s」：同一个仓库地址 %s 只能使用一个账号（请让这些目标使用相同的用户名和密码）", t.Name, t.Registry)
+		}
+		users[t.Registry] = u + " " + p
+	}
 	return nil
 }
 
@@ -346,10 +370,15 @@ func Load() (Set, error) {
 func FromEnv() (Set, error) {
 	var s Set
 	if reg := os.Getenv("REGISTRY"); reg != "" {
+		// AK/SK 只有成对出现才使用（只设置了一个时等同于没有配置，与旧版本的行为一致）
+		ak, sk := firstEnv("HW_AK", "AK"), firstEnv("HW_SK", "SK")
+		if ak == "" || sk == "" {
+			ak, sk = "", ""
+		}
 		t := Target{
 			ID: "primary", Registry: reg, Namespace: envOr("NAMESPACE", "mirror"),
 			Username: os.Getenv("REGISTRY_USERNAME"), Password: os.Getenv("REGISTRY_PASSWORD"),
-			AK: firstEnv("HW_AK", "AK"), SK: firstEnv("HW_SK", "SK"),
+			AK: ak, SK: sk,
 			Layout: os.Getenv("TARGET_LAYOUT"), Type: os.Getenv("TARGET_TYPE"),
 			PlainHTTP: os.Getenv("REGISTRY_PLAIN_HTTP") == "true", Insecure: os.Getenv("REGISTRY_INSECURE") == "true",
 			PublicRegistry: os.Getenv("PUBLIC_REGISTRY"), Public: true,

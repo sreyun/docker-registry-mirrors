@@ -230,3 +230,68 @@ func TestFlatMatchesShell(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestFlatNoCollision(t *testing.T) {
+	a, b := Flat("quay.io/foo/bar_x"), Flat("quay.io/foo_bar/x")
+	if a == b {
+		t.Fatalf("撞名：%s", a)
+	}
+	// 不含 _ 的路径与之前的版本一致
+	if got := Flat("docker.io/vllm/vllm-openai"); got != "docker.io_vllm_vllm-openai" {
+		t.Fatal(got)
+	}
+	// 伪造成「别的路径加哈希」的写法也会再加一次哈希
+	victim := Flat("quay.io/foo_bar/x")
+	forged := "quay.io/foo/bar/x" + victim[len("quay.io_foo_bar_x"):]
+	if Flat(forged) == victim {
+		t.Fatal("伪造的路径不应与其他路径撞名")
+	}
+	if len(Flat("files/github.com/a_b/c")) > 64 {
+		t.Fatal("长度不应超过 64")
+	}
+}
+
+func TestValidPathDockerNames(t *testing.T) {
+	for _, p := range []string{"docker.io/foo/a--b", "docker.io/foo/a__b", "localhost:5000/app", "files/github.com/a/b.c"} {
+		if !ValidPath(p) {
+			t.Errorf("应接受 %q", p)
+		}
+	}
+	for _, p := range []string{"-x/y", "a/../b", "a//b", "a/", "a b", "a/$(id)", "A/b"} {
+		if ValidPath(p) {
+			t.Errorf("应拒绝 %q", p)
+		}
+	}
+}
+
+func TestValidateMore(t *testing.T) {
+	ok := Target{Type: "huawei", Registry: "swr.cn-east-3.myhuaweicloud.com", Namespace: "my__org", Layout: "nested", PublicRegistry: "http://[2001:db8::1]:5000"}
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	s := Set{Targets: []Target{
+		{Registry: "harbor.lan", Namespace: "a", Username: "u1", Password: "p"},
+		{Registry: "harbor.lan", Namespace: "b", Username: "u2", Password: "p"},
+	}}
+	if err := s.Prepare(); err == nil || !strings.Contains(err.Error(), "只能使用一个账号") {
+		t.Fatalf("同一地址不同账号应拒绝：%v", err)
+	}
+	s.Targets[1].Username = "u1"
+	if err := s.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFromEnvHalfAKSK(t *testing.T) {
+	t.Setenv("REGISTRY", "swr.cn-east-3.myhuaweicloud.com")
+	t.Setenv("NAMESPACE", "my__org")
+	t.Setenv("HW_AK", "AKAKAKAKAK")
+	t.Setenv("HW_SK", "")
+	s, err := FromEnv()
+	if err != nil {
+		t.Fatalf("只设置 AK 时不应报错：%v", err)
+	}
+	if p, _ := s.Primary(); p.AK != "" {
+		t.Fatal("只有 AK 时应忽略")
+	}
+}

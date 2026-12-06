@@ -125,13 +125,13 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/jobs/{id}/retry", s.write(s.handleRetry))
 	m.HandleFunc("POST /api/jobs/{id}/cancel", s.write(s.handleCancel))
 	m.HandleFunc("GET /api/index.json", s.read(s.handleIndex))
-	m.HandleFunc("GET /api/targets", s.write(s.handleListTargets))
-	m.HandleFunc("POST /api/targets", s.write(s.handleSaveTarget))
-	m.HandleFunc("PUT /api/targets/{id}", s.write(s.handleSaveTarget))
-	m.HandleFunc("DELETE /api/targets/{id}", s.write(s.handleDeleteTarget))
-	m.HandleFunc("POST /api/targets/{id}/test", s.write(s.handleTestTarget))
-	m.HandleFunc("POST /api/targets/test", s.write(s.handleTestTarget))
-	m.HandleFunc("POST /api/targets/order", s.write(s.handleOrderTargets))
+	m.HandleFunc("GET /api/targets", s.admin(s.handleListTargets))
+	m.HandleFunc("POST /api/targets", s.admin(s.handleSaveTarget))
+	m.HandleFunc("PUT /api/targets/{id}", s.admin(s.handleSaveTarget))
+	m.HandleFunc("DELETE /api/targets/{id}", s.admin(s.handleDeleteTarget))
+	m.HandleFunc("POST /api/targets/{id}/test", s.admin(s.handleTestTarget))
+	m.HandleFunc("POST /api/targets/test", s.admin(s.handleTestTarget))
+	m.HandleFunc("POST /api/targets/order", s.admin(s.handleOrderTargets))
 	m.HandleFunc("GET /tools/{name}", s.serveDir(s.cfg.ToolsDir, regexp.MustCompile(`^[a-z0-9-]+\.(sh|ps1)$`), "text/plain; charset=utf-8"))
 	m.HandleFunc("GET /dl/{name}", s.serveDir(s.cfg.DownloadsDir, regexp.MustCompile(`^swr-mirror-[a-z0-9-]+(\.exe)?$`), "application/octet-stream"))
 	sub, _ := fs.Sub(webFS, "web")
@@ -146,18 +146,47 @@ func (s *Server) routes() {
 
 // ---- 认证 ----
 
-func (s *Server) authorized(r *http.Request) bool {
+// 两级令牌：ADMIN_TOKEN 可以做所有操作（包括管理目标仓库）；SUBMIT_TOKEN（可选）只能提交、重试、取消同步，
+// 适合发给命令行用户。没有设置 SUBMIT_TOKEN 时，提交同步也需要管理令牌。
+func requestToken(r *http.Request) string {
 	tok := r.Header.Get("X-Token")
 	if v, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		tok = v
 	}
-	return tok != "" && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(tok)), []byte(s.cfg.AdminToken)) == 1
+	return strings.TrimSpace(tok)
 }
 
+func tokenEqual(got, want string) bool {
+	return got != "" && want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+func (s *Server) isAdmin(r *http.Request) bool { return tokenEqual(requestToken(r), s.cfg.AdminToken) }
+
+// authorized：管理令牌或提交令牌。
+func (s *Server) authorized(r *http.Request) bool {
+	return s.isAdmin(r) || tokenEqual(requestToken(r), s.cfg.SubmitToken)
+}
+
+// write：提交、重试、取消同步（管理令牌或提交令牌）。
 func (s *Server) write(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.authorized(r) {
-			writeErr(w, http.StatusUnauthorized, "需要管理令牌（ADMIN_TOKEN）。命令行设置 SWR_MIRROR_TOKEN，网页在右上角填写")
+			writeErr(w, http.StatusUnauthorized, "需要令牌（提交令牌 SUBMIT_TOKEN 或管理令牌 ADMIN_TOKEN）。命令行设置 SWR_MIRROR_TOKEN，网页在右上角填写")
+			return
+		}
+		h(w, r)
+	}
+}
+
+// admin：管理目标仓库（只接受管理令牌：配置里有各仓库的密码）。
+func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.isAdmin(r) {
+			status := http.StatusUnauthorized
+			if s.authorized(r) { // 提交令牌：身份有效但权限不足
+				status = http.StatusForbidden
+			}
+			writeErr(w, status, "管理目标仓库需要管理令牌（ADMIN_TOKEN）")
 			return
 		}
 		h(w, r)
@@ -167,7 +196,7 @@ func (s *Server) write(h http.HandlerFunc) http.HandlerFunc {
 func (s *Server) read(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.ReadAuth && !s.authorized(r) {
-			writeErr(w, http.StatusUnauthorized, "查看需要管理令牌（READ_AUTH=true）")
+			writeErr(w, http.StatusUnauthorized, "查看需要令牌（READ_AUTH=true）")
 			return
 		}
 		h(w, r)
@@ -190,7 +219,11 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"read_auth": s.cfg.ReadAuth,
 		"origin":    s.origin(r),
 		"downloads": dl,
-		"targets":   s.targetSummary(r.Host),
+		"targets":   []map[string]any{},
+		"admin":     s.isAdmin(r),
+	}
+	if !s.cfg.ReadAuth || s.authorized(r) { // READ_AUTH 时不向未授权的访问者展示目标仓库列表
+		out["targets"] = s.targetSummary(r.Host)
 	}
 	if p, ok := s.targets.Get().Primary(); ok { // 客户端从主目标拉取
 		host, plain := s.cfg.clientRegistry(p, r.Host)

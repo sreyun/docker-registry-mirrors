@@ -35,7 +35,10 @@ flat() {
   [ "${LAYOUT:-nested}" = flat ] || { printf '%s' "$1"; return; }
   local r
   r=$(printf '%s' "$1" | tr '/:' '__')
-  if [ "${#r}" -gt 64 ]; then r="${r:0:47}-$(printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)"; fi
+  # 原路径含 _、名字恰好以「-16 位十六进制」结尾或超过 64 个字符时加哈希，保证不同路径不撞名
+  if [ "${#r}" -gt 64 ] || [[ $1 == *_* ]] || [[ $r =~ -[0-9a-f]{16}$ ]]; then
+    r="${r:0:47}-$(printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)"
+  fi
   printf '%s' "$r"
 }
 full="${MIRROR#*/}/$(flat "$path")"

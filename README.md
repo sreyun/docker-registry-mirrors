@@ -307,7 +307,7 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 
 ## 🎯 目标仓库：华为云 / 阿里云 / 腾讯云 / Harbor
 
-同步的内容可以推送到任意 OCI 镜像仓库，并且可以**同时配置多个**：第一个启用的是**主仓库**（从海外拉取后推送到这里，客户端也从这里拉取），其余仓库从主仓库原样复制（`oras copy`），海外流量只走一次，摘要保持不变。某个仓库复制失败只会在结果里给出警告，不影响其他仓库。
+同步的内容可以推送到任意 OCI 镜像仓库，并且可以**同时配置多个**：第一个启用的是**主仓库**（从海外拉取后推送到这里，客户端也从这里拉取），其余仓库从主仓库原样复制（`oras copy`），海外流量只走一次，摘要保持不变。某个仓库复制失败只会在结果里给出警告，不影响其他仓库。同一个仓库地址只能使用一个账号（多个命名空间可以配置成多个目标，但账号要相同）。
 
 | 类型 | 地址示例 | 登录 | 默认布局 | 公开与否 |
 |------|----------|------|----------|----------|
@@ -324,7 +324,7 @@ sed -E -i 's#image: (quay\.io|ghcr\.io)/#image: swr.cn-east-3.myhuaweicloud.com/
 | `docker.io/library/nginx:1.27` | `<命名空间>/docker.io/library/nginx:1.27` | `<命名空间>/docker.io_library_nginx:1.27` |
 | HuggingFace `Qwen/Qwen3-0.6B` | `<命名空间>/models/huggingface.co/qwen/qwen3-0.6b` | `<命名空间>/models_huggingface.co_qwen_qwen3-0.6b` |
 
-压平后超过 64 个字符的名字会截断并加上哈希。主仓库是 flat 布局时，客户端需要知道这一点：私有化部署时 `swr-mirror` 自动获取，其他情况加 `--layout flat`（或环境变量 `SWR_MIRROR_LAYOUT=flat`），下载脚本加 `LAYOUT=flat`。同步结果里给出的命令已经包含这些设置。
+为了保证不同路径不会得到同一个名字，原路径含 `_`、压平后恰好以「-16 位十六进制」结尾或超过 64 个字符时，名字末尾会加上路径的哈希（如 `quay.io_foo_bar_x-cfd285bf5592f59c`），其余路径只做替换。主仓库是 flat 布局时，客户端需要知道这一点：私有化部署时 `swr-mirror` 自动获取，其他情况加 `--layout flat`（或环境变量 `SWR_MIRROR_LAYOUT=flat`），下载脚本加 `LAYOUT=flat`。同步结果里给出的命令已经包含这些设置。
 
 **私有化部署**：在网页「目标仓库」页面添加、编辑、调整顺序和测试连接（检查能否访问、登录、推送权限，以及 Harbor 项目是否存在）。密码保存在数据卷的 `/data/targets.json`（只有服务用户可读），页面上不回显。
 
@@ -421,7 +421,7 @@ docker compose exec server cat /data/admin-token   # 没有设置 ADMIN_TOKEN �
 
 ### 网页
 
-浏览器打开 `http://<服务器>:8080`，右上角填入管理令牌：
+浏览器打开 `http://<服务器>:8080`，右上角填入令牌（管理目标仓库需要管理令牌，只提交同步可以用提交令牌）：
 
 - **同步**：一次可以混合填写镜像、Ollama 模型、HuggingFace 模型和 GitHub Release 地址，按类别分别建任务。同步前同样会检查上游，写错名字时给出建议。
 - **任务**：实时查看运行日志，完成后结果页给出拉取命令；任务可以取消、重新同步，服务重启后未完成的任务会自动续跑。
@@ -432,7 +432,7 @@ docker compose exec server cat /data/admin-token   # 没有设置 ADMIN_TOKEN �
 
 ```bash
 export SWR_MIRROR_SERVER=http://<服务器>:8080
-export SWR_MIRROR_TOKEN=<管理令牌>          # 只有提交同步请求需要
+export SWR_MIRROR_TOKEN=<提交令牌>          # 只有提交同步请求需要；配置了 SUBMIT_TOKEN 时用它，不必把管理令牌发给用户
 
 swr-mirror request --wait vllm/vllm-openai:latest   # 提交到私有服务并等待完成
 swr-mirror image vllm/vllm-openai:latest            # 镜像仓库地址自动从服务获取
@@ -483,7 +483,8 @@ PUBLIC_URL=https://mirror.example.com
 
 | 变量 | 说明 |
 |------|------|
-| `ADMIN_TOKEN` | 管理令牌；留空自动生成，保存在数据卷的 `/data/admin-token` |
+| `ADMIN_TOKEN` | 管理令牌：所有操作，包括管理目标仓库；留空自动生成，保存在数据卷的 `/data/admin-token` |
+| `SUBMIT_TOKEN` | 提交令牌（可选）：只能提交、重试、取消同步，发给命令行用户；留空时提交同步也需要管理令牌 |
 | `READ_AUTH` | `true` 时查看任务和已同步内容也需要令牌（默认局域网内可直接查看） |
 | `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` | 访问上游用的代理；目标仓库与本机自动排除 |
 | `DOCKERHUB_MIRROR` | 没有代理时使用的 Docker Hub 镜像源 |
@@ -514,7 +515,7 @@ docker compose pull && docker compose up -d     # 升级到最新版本（运行
 
 ### HTTP API
 
-网页与命令行工具使用的都是下面这组接口，也可以接入自己的平台。写操作需要 `Authorization: Bearer <管理令牌>`。
+网页与命令行工具使用的都是下面这组接口，也可以接入自己的平台。提交、重试、取消同步需要 `Authorization: Bearer <提交令牌或管理令牌>`，目标仓库相关的接口只接受管理令牌。
 
 | 方法与路径 | 说明 |
 |------|------|
@@ -524,7 +525,7 @@ docker compose pull && docker compose up -d     # 升级到最新版本（运行
 | `GET /api/jobs/{id}/log?offset=N` | 增量读取运行日志 |
 | `POST /api/jobs/{id}/retry`、`POST /api/jobs/{id}/cancel` | 重新同步、取消 |
 | `GET /api/index.json` | 已同步内容清单（与 `images.json` 格式相同） |
-| `GET /api/targets`、`POST /api/targets`、`PUT` / `DELETE /api/targets/{id}` | 目标仓库的增删改查（密码不回显，修改时留空表示不变） |
+| `GET /api/targets`、`POST /api/targets`、`PUT` / `DELETE /api/targets/{id}` | 目标仓库的增删改查（只接受管理令牌；密码不回显，地址与类型不变时留空表示沿用） |
 | `POST /api/targets/{id}/test`、`POST /api/targets/order` | 测试连接；调整顺序（`{"ids": [...]}`，第一个是主仓库） |
 | `GET /healthz` | 健康检查 |
 
@@ -535,7 +536,9 @@ curl -H "Authorization: Bearer $TOKEN" -d '{"input":"nginx:1.27"}' http://<服�
 ### 安全设计
 
 - 自带仓库拆成两个容器共用一份存储：可写的只在 compose 内部网络可见，对外的 5000 端口只读，局域网内的机器无法往仓库里推送。
-- 提交任务、管理目标仓库需要管理令牌；同步脚本拿不到管理令牌，仓库密码不经命令行或环境变量传递，只保存在只有服务用户可读（0600）的配置与凭据文件中。
+- 两级令牌：管理令牌可以管理目标仓库，提交令牌只能提交同步。同步脚本拿不到任何令牌；仓库密码不经命令行或环境变量传递，只保存在只有服务用户可读（0600）的配置与凭据文件中，接口不回显。
+- 修改目标仓库的地址或类型时必须重新填写密码，已保存的密码不会被发往新的地址（包括「测试连接」）。
+- 每个任务使用单独的临时目录，任务结束（包括取消、超时）后删除，服务启动时也会清理残留文件。
 - 输入校验与 GitHub 版相同：只经环境变量传给脚本、严格的正则校验，不会拼进命令。
 - 服务以非 root 用户运行；大文件下载到数据卷，不占用容器层。
 

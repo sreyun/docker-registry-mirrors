@@ -98,6 +98,28 @@ jobs:
           env -u SYNC_TARGETS REGISTRY=swr.cn-east-3.myhuaweicloud.com NAMESPACE=sreyun EXTRA_REGISTRY=localhost:5000 EXTRA_NAMESPACE=legacy EXTRA_PLAIN_HTTP=true swr-mirror targets copy "$src" docker.io/library/busybox 1.37
           oras manifest fetch --plain-http --descriptor localhost:5000/legacy/docker.io/library/busybox:1.37 | jq -e ".digest == \"$want\""
 
+      - name: GitHub 版同步脚本使用 SYNC_TARGETS
+        run: |
+          # 与工作流相同的方式运行同步脚本：配置了 SYNC_TARGETS 时，脚本自己登录目标仓库并按主仓库的布局推送
+          export GITHUB_EVENT_NAME=workflow_dispatch GITHUB_STEP_SUMMARY=$PWD/summary.md
+          : > summary.md
+          SYNC_TARGETS='[{"name":"主仓库","registry":"http://localhost:5000","namespace":"gh"},{"name":"压平副本","registry":"http://localhost:5000","namespace":"ghflat","layout":"flat"}]' \
+            IMAGES='docker.io/library/busybox:1.37 docker.io/library/alpine:3.20' bash .github/scripts/sync-image.sh sync
+          cat summary.md
+          grep -q 'docker pull localhost:5000/gh/docker.io/library/busybox:1.37' summary.md
+          grep -q '压平副本：`localhost:5000/ghflat/docker.io_library_busybox:1.37`' summary.md
+          curl -fsS http://localhost:5000/v2/ghflat/docker.io_library_alpine/tags/list | grep -q 3.20
+          # 主仓库是 flat 布局：文件同步，结果里的下载命令带 LAYOUT=flat
+          : > summary.md
+          SYNC_TARGETS='[{"name":"压平主仓库","registry":"http://localhost:5000","namespace":"ghf","layout":"flat"}]' \
+            URLS=https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64 bash .github/scripts/sync-file.sh sync
+          cat summary.md
+          grep -q 'LAYOUT=flat bash' summary.md
+          curl -fsS http://localhost:5000/v2/ghf/files_github.com_jqlang_jq/tags/list | grep -q 'jq-1.8.2__jq-linux-amd64'
+          # 镜像名含 __ / -- 时同样正常（v1.4.0 的设为公开、flat 换算会拒绝这类名字）
+          [ "$(swr-mirror targets repo 'docker.io/foo/a__b')" = docker.io/foo/a__b ]
+          [ "$(TARGET_LAYOUT=flat swr-mirror targets repo 'docker.io/foo/a--b')" = docker.io_foo_a--b ]
+
       - name: ModelPack 互通性（modctl）
         run: |
           # 用 CNCF ModelPack 官方工具 modctl 读取同步的 HuggingFace 模型，验证格式符合规范

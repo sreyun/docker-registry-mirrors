@@ -62,7 +62,9 @@ func NewRunner(cfg *Config, store *Store, ts *targetStore) (*Runner, error) {
 		canceled: map[int]bool{},
 		harborOK: map[string]bool{},
 	}
+	// 启动时没有任务在运行：清掉上次异常退出留下的临时文件与配置快照
 	for _, d := range []string{filepath.Join(cfg.DataDir, "tmp"), filepath.Join(cfg.DataDir, "run")} {
+		_ = os.RemoveAll(d)
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
@@ -114,11 +116,17 @@ func (r *Runner) Cancel(id int) error {
 	if !ok {
 		return errors.New("任务不存在")
 	}
-	switch j.Status {
-	case StatusQueued:
+	if j.Status == StatusQueued {
+		// 检查与修改在同一把锁内完成：worker 可能恰好在此时开始执行这个任务
 		now := time.Now().UTC()
-		_, err := r.store.Update(id, func(j *Job) { j.Status = StatusCanceled; j.Finished = &now })
-		return err
+		done, err := r.store.UpdateIf(id, func(j *Job) bool { return j.Status == StatusQueued },
+			func(j *Job) { j.Status = StatusCanceled; j.Finished = &now })
+		if err != nil || done {
+			return err
+		}
+		j, _ = r.store.Get(id) // 已经开始执行
+	}
+	switch j.Status {
 	case StatusRunning:
 		r.mu.Lock()
 		cancel := r.cancels[id]
@@ -141,6 +149,7 @@ func (r *Runner) run(ctx context.Context, id int) {
 	if !ok {
 		return
 	}
+	// 先登记取消函数，再把状态改为运行中：这样一旦状态变成 running，Cancel 一定能找到它
 	jctx, cancel := context.WithTimeout(ctx, r.cfg.JobTimeout)
 	defer cancel()
 	r.mu.Lock()
@@ -154,11 +163,22 @@ func (r *Runner) run(ctx context.Context, id int) {
 	}()
 
 	dir := r.store.Dir(id)
+	now := time.Now().UTC()
+	started, _ := r.store.UpdateIf(id, func(j *Job) bool { return j.Status == StatusQueued },
+		func(j *Job) { j.Status = StatusRunning; j.Started = &now; j.Finished = nil })
+	if !started {
+		return // 刚刚被取消
+	}
 	for _, f := range []string{"output", "report.md"} { // 重启后重新执行：清掉上次的输出
 		_ = os.Remove(filepath.Join(dir, f))
 	}
-	now := time.Now().UTC()
-	_, _ = r.store.Update(id, func(j *Job) { j.Status = StatusRunning; j.Started = &now; j.Finished = nil })
+	// 每个任务单独的临时目录：取消 / 超时会直接结束脚本（来不及清理），由这里统一删除
+	tmp := r.jobTmp(id)
+	_ = os.RemoveAll(tmp)
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		log.Printf("任务 #%d：%v", id, err)
+	}
+	defer os.RemoveAll(tmp)
 
 	logf, err := os.OpenFile(filepath.Join(dir, "log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
@@ -287,7 +307,7 @@ func (r *Runner) script(ctx context.Context, script, arg string, env []string, d
 }
 
 // 不传给同步脚本的环境变量：令牌与登录凭据（脚本通过 DOCKER_CONFIG 中的凭据文件登录）
-var hiddenEnv = map[string]bool{"ADMIN_TOKEN": true, "REGISTRY_USERNAME": true, "REGISTRY_PASSWORD": true}
+var hiddenEnv = map[string]bool{"ADMIN_TOKEN": true, "SUBMIT_TOKEN": true, "REGISTRY_USERNAME": true, "REGISTRY_PASSWORD": true}
 
 // env 组装同步脚本的环境变量：沿用 GitHub 工作流的变量名，脚本无需区分运行环境。
 func (r *Runner) env(j *Job, dir string, primary targets.Target, snap string) []string {
@@ -337,7 +357,7 @@ func (r *Runner) env(j *Job, dir string, primary targets.Target, snap string) []
 		"CONTAINERS_REGISTRIES_CONF="+r.regConf,
 		// skopeo 的用户级配置 $XDG_CONFIG_HOME/containers/registries.conf 优先于系统配置
 		"XDG_CONFIG_HOME="+filepath.Join(r.cfg.DataDir, "config"),
-		"TMPDIR="+filepath.Join(r.cfg.DataDir, "tmp"), // 模型等大文件落在数据卷上
+		"TMPDIR="+r.jobTmp(j.ID), // 模型等大文件落在数据卷上，任务结束后整个删除
 		"MULTI_ARCH="+multi,
 	)
 	if v := os.Getenv("HF_ENDPOINT"); v != "" {

@@ -65,16 +65,29 @@ func (s *Server) decodeTarget(w http.ResponseWriter, r *http.Request) (*targetRe
 }
 
 // mergeSecrets 用已保存的密码 / SK 补全请求中留空的字段。
-func mergeSecrets(req *targetReq, old *targets.Target) {
-	if old == nil {
-		return
+// 只有仓库地址与类型都没变时才沿用：否则已保存的密码会被发往新的地址（可以借此套出密码），需要重新填写。
+func mergeSecrets(req *targetReq, old *targets.Target) error {
+	req.Normalize()                     // 补全类型（按地址识别）后再比较
+	if req.Type != targets.TypeHuawei { // 只有华为云使用 AK/SK；切换类型时清除
+		req.AK, req.SK = "", ""
 	}
-	if req.Password == "" && !req.ClearPassword {
+	if old == nil {
+		return nil
+	}
+	same := req.Registry == old.Registry && req.Type == old.Type
+	if req.Password == "" && !req.ClearPassword && old.Password != "" {
+		if !same {
+			return errors.New("修改了仓库地址或类型，请重新填写密码")
+		}
 		req.Password = old.Password
 	}
-	if req.SK == "" && !req.ClearSK {
+	if req.Type == targets.TypeHuawei && req.SK == "" && !req.ClearSK && old.SK != "" {
+		if !same {
+			return errors.New("修改了仓库地址或类型，请重新填写 SK")
+		}
 		req.SK = old.SK
 	}
+	return nil
 }
 
 func findTarget(set *targets.Set, id string) int {
@@ -96,6 +109,7 @@ func (s *Server) handleSaveTarget(w http.ResponseWriter, r *http.Request) {
 	set, err := s.targets.Update(func(set *targets.Set) error {
 		if id == "" {
 			req.ID = ""
+			_ = mergeSecrets(req, nil)
 			set.Targets = append(set.Targets, req.Target)
 			return nil
 		}
@@ -103,7 +117,9 @@ func (s *Server) handleSaveTarget(w http.ResponseWriter, r *http.Request) {
 		if i < 0 {
 			return errNotFound
 		}
-		mergeSecrets(req, &set.Targets[i])
+		if err := mergeSecrets(req, &set.Targets[i]); err != nil {
+			return err
+		}
 		req.ID = id
 		set.Targets[i] = req.Target
 		return nil
@@ -191,8 +207,13 @@ func (s *Server) handleTestTarget(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		var old *targets.Target
 		if i := findTarget(&set, req.ID); req.ID != "" && i >= 0 {
-			mergeSecrets(req, &set.Targets[i])
+			old = &set.Targets[i]
+		}
+		if err := mergeSecrets(req, old); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
 		}
 		t = req.Target
 		t.Normalize()

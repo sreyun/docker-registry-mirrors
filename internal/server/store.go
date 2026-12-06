@@ -129,6 +129,19 @@ func (s *Store) Update(id int, fn func(*Job)) (*Job, error) {
 	return j, s.Save(j)
 }
 
+// UpdateIf 在锁内检查条件，满足时修改并保存；返回是否修改。
+func (s *Store) UpdateIf(id int, cond func(*Job) bool, fn func(*Job)) (bool, error) {
+	s.mu.Lock()
+	j, ok := s.jobs[id]
+	if !ok || !cond(j) {
+		s.mu.Unlock()
+		return false, nil
+	}
+	fn(j)
+	s.mu.Unlock()
+	return true, s.Save(j)
+}
+
 // Get 返回任务副本。
 func (s *Store) Get(id int) (Job, bool) {
 	s.mu.Lock()

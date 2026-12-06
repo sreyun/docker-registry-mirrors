@@ -72,6 +72,11 @@ func (r *Runner) writeRegistriesConf(set targets.Set) error {
 	return os.Rename(tmp, r.regConf)
 }
 
+// jobTmp 返回任务的临时目录（TMPDIR）。
+func (r *Runner) jobTmp(id int) string {
+	return filepath.Join(r.cfg.DataDir, "tmp", fmt.Sprintf("job-%d", id))
+}
+
 // targetHosts 返回内网目标仓库的主机名（逗号分隔），加入 NO_PROXY：compose 内部服务名、IP、HTTP / 自签名证书的仓库。
 // 云厂商的仓库按用户自己的代理设置访问。
 func (r *Runner) targetHosts() string {

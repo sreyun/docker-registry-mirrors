@@ -444,3 +444,98 @@ func TestNoTargets(t *testing.T) {
 		t.Fatalf("没有目标仓库时不应返回拉取地址：%v", out)
 	}
 }
+
+func TestSubmitTokenAndSecretReuse(t *testing.T) {
+	t.Setenv("ADMIN_TOKEN", "secret-token-123")
+	t.Setenv("SUBMIT_TOKEN", "submit-token-4567890")
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("REGISTRY", "")
+	cfg, err := LoadConfig("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	do := func(method, path, body, tok string) (int, map[string]any) {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Host = "10.1.2.3:8080"
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, req)
+		var out map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	// 提交令牌不能管理目标仓库
+	if code, _ := do("GET", "/api/targets", "", "submit-token-4567890"); code != http.StatusForbidden {
+		t.Fatalf("提交令牌查看目标仓库应返回 403：%d", code)
+	}
+	if code, _ := do("POST", "/api/targets/test", `{"registry":"a.com","namespace":"x"}`, "submit-token-4567890"); code != http.StatusForbidden {
+		t.Fatal("提交令牌不能测试连接")
+	}
+	// 提交令牌可以提交同步（没有目标仓库时任务会失败，这里只看鉴权）
+	if code, _ := do("POST", "/api/jobs", `{"input":"nginx"}`, "submit-token-4567890"); code != http.StatusCreated {
+		t.Fatalf("提交令牌应能提交同步：%d", code)
+	}
+
+	admin := "secret-token-123"
+	_, out := do("POST", "/api/targets", `{"type":"harbor","registry":"harbor.lan","namespace":"m","username":"u","password":"saved-pw"}`, admin)
+	id := out["targets"].([]any)[0].(map[string]any)["id"].(string)
+	// 改了地址却不重填密码：拒绝，避免把已保存的密码发往新地址
+	code, out := do("PUT", "/api/targets/"+id, `{"type":"harbor","registry":"evil.example","namespace":"m","username":"u"}`, admin)
+	if code != http.StatusBadRequest || !strings.Contains(out["error"].(string), "重新填写密码") {
+		t.Fatalf("%d %v", code, out)
+	}
+	code, out = do("POST", "/api/targets/test", `{"id":"`+id+`","type":"harbor","registry":"evil.example","namespace":"m","username":"u"}`, admin)
+	if code != http.StatusBadRequest {
+		t.Fatalf("测试连接也不能把已保存的密码发往新地址：%d %v", code, out)
+	}
+	// 地址不变：留空表示沿用
+	if code, out := do("PUT", "/api/targets/"+id, `{"type":"harbor","registry":"harbor.lan","namespace":"m2","username":"u"}`, admin); code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	if s.targets.Get().Targets[0].Password != "saved-pw" {
+		t.Fatal("地址不变时应沿用已保存的密码")
+	}
+
+	// 华为云改为其他类型：清除 AK/SK，不再报格式错误
+	_, out = do("POST", "/api/targets", `{"type":"huawei","registry":"swr.cn-east-3.myhuaweicloud.com","namespace":"o","ak":"AKAKAKAKAK","sk":"SKSKSKSKSK"}`, admin)
+	hid := out["targets"].([]any)[1].(map[string]any)["id"].(string)
+	if code, out := do("PUT", "/api/targets/"+hid, `{"type":"generic","registry":"swr.cn-east-3.myhuaweicloud.com","namespace":"o","ak":"","sk":""}`, admin); code != 200 {
+		t.Fatalf("华为云改为通用仓库应能保存：%d %v", code, out)
+	}
+	if tg := s.targets.Get().Targets[1]; tg.AK != "" || tg.SK != "" || tg.Type != "generic" {
+		t.Fatalf("%+v", tg)
+	}
+}
+
+func TestCancelRace(t *testing.T) {
+	t.Setenv("ADMIN_TOKEN", "secret-token-123")
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("REGISTRY", "")
+	cfg, _ := LoadConfig("test")
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := &Job{Kind: "image", Input: "docker.io/library/nginx:1", Origin: "http://x"}
+	s.store.Create(j)
+	// 模拟 worker 抢先把任务改为运行中：Cancel 不能再把它标成已取消后就不管了
+	s.store.UpdateIf(j.ID, func(j *Job) bool { return j.Status == StatusQueued }, func(j *Job) { j.Status = StatusRunning })
+	if err := s.runner.Cancel(j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.store.Get(j.ID); got.Status != StatusRunning {
+		t.Fatalf("运行中的任务应由 worker 结束并标记：%s", got.Status)
+	}
+	s.runner.mu.Lock()
+	marked := s.runner.canceled[j.ID]
+	s.runner.mu.Unlock()
+	if !marked {
+		t.Fatal("应记录取消请求")
+	}
+}

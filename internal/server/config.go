@@ -26,7 +26,8 @@ type Config struct {
 	ScriptsDir   string // 同步脚本目录（镜像内为 /opt/swr-mirror/scripts）
 	ToolsDir     string // 客户端脚本（hf-pull.sh 等），在 /tools/ 下提供
 	DownloadsDir string // 各平台 swr-mirror 命令行工具，在 /dl/ 下提供
-	AdminToken   string // 提交任务、管理目标仓库需要的令牌
+	AdminToken   string // 管理令牌：所有操作，包括管理目标仓库
+	SubmitToken  string // 提交令牌（可选）：只能提交、重试、取消同步，发给命令行用户
 	ReadAuth     bool   // true 时查看任务与清单也需要令牌
 	PublicURL    string // 本服务对外地址；为空时按请求的 Host 推算
 	PublicPort   string // 推算自带仓库的客户端地址时使用的端口（compose 的 REGISTRY_PORT）
@@ -48,6 +49,7 @@ func LoadConfig(version string) (*Config, error) {
 		ToolsDir:     env("TOOLS_DIR", "/opt/swr-mirror/tools"),
 		DownloadsDir: env("DOWNLOADS_DIR", "/opt/swr-mirror/dl"),
 		AdminToken:   os.Getenv("ADMIN_TOKEN"),
+		SubmitToken:  strings.TrimSpace(os.Getenv("SUBMIT_TOKEN")),
 		ReadAuth:     os.Getenv("READ_AUTH") == "true",
 		PublicURL:    strings.TrimSuffix(os.Getenv("PUBLIC_URL"), "/"),
 		PublicPort:   strings.TrimSpace(os.Getenv("REGISTRY_PORT")),
@@ -61,6 +63,9 @@ func LoadConfig(version string) (*Config, error) {
 	}
 	if _, err := strconv.Atoi(c.PublicPort); c.PublicPort != "" && err != nil {
 		return nil, fmt.Errorf("REGISTRY_PORT 不合法：%q", c.PublicPort)
+	}
+	if c.SubmitToken != "" && len(c.SubmitToken) < 16 {
+		return nil, errors.New("SUBMIT_TOKEN 至少 16 个字符")
 	}
 	if c.Workers < 1 || c.Workers > 16 {
 		return nil, errors.New("WORKERS 应在 1 到 16 之间")

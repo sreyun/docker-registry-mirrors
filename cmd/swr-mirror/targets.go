@@ -43,8 +43,21 @@ func runTargets(args []string) error {
 		return nil
 	}
 
+	// 旧配置（只有 REGISTRY / NAMESPACE 等变量）且没有额外目标时，copy 什么也不用做：
+	// 不读取配置，避免与本次同步无关的配置问题在每条结果里报出复制失败
+	multi := os.Getenv("SYNC_TARGETS_FILE") != "" || strings.TrimSpace(os.Getenv("SYNC_TARGETS")) != ""
+	if args[0] == "copy" && !multi && os.Getenv("EXTRA_REGISTRY") == "" {
+		return nil
+	}
 	set, err := targets.Load()
 	if err != nil {
+		if args[0] == "publish" && len(args) == 3 { // 不能静默失败：结果里要看得到
+			fmt.Printf(" · ⚠️ 设为公开失败，%s前可能需要登录", args[2])
+		}
+		if args[0] == "copy" {
+			fmt.Println("⚠️ 目标仓库配置有误，未复制：" + cleanLine(err.Error()))
+			return nil
+		}
 		return err
 	}
 	ready := os.Getenv("SYNC_TARGETS_READY") == "true" // 私有化同步服务已完成登录与 Harbor 项目准备
@@ -83,6 +96,7 @@ func runTargets(args []string) error {
 			return nil
 		}
 		if !targets.ValidPath(args[1]) {
+			fmt.Printf(" · ⚠️ 设为公开失败，%s前可能需要登录", args[2])
 			return fmt.Errorf("仓库名不合法：%q", args[1])
 		}
 		note, err := targets.Publish(ctx, p, args[1])
