@@ -224,7 +224,7 @@ func TestJobFlow(t *testing.T) {
 	if !strings.Contains(string(b), `"registry:5000"`) || !strings.Contains(string(b), "dTpw") {
 		t.Fatalf("config.json = %s", b)
 	}
-	b, _ = os.ReadFile(filepath.Join(s.cfg.DataDir, "containers", "registries.conf"))
+	b, _ = os.ReadFile(filepath.Join(s.cfg.DataDir, "config", "containers", "registries.conf"))
 	if !strings.Contains(string(b), "insecure = true") || !strings.Contains(string(b), `location = "docker.m.example.com"`) {
 		t.Fatalf("registries.conf = %s", b)
 	}
@@ -254,7 +254,7 @@ func TestJobFlow(t *testing.T) {
 	waitStatus(t, s, 5, StatusCanceled)
 
 	// 无效输入
-	if code, out := call(t, s, "POST", "/api/jobs", `{"input":"$(id) a b c"}`, true); code != http.StatusBadRequest {
+	if code, out := call(t, s, "POST", "/api/jobs", `{"input":"$(id) a|b ../x"}`, true); code != http.StatusBadRequest {
 		t.Fatalf("无效输入应返回 400：%d %v", code, out)
 	}
 

@@ -87,7 +87,8 @@ func (s *Store) Create(j *Job) error {
 	s.next++
 	j.Status = StatusQueued
 	j.Created = time.Now().UTC()
-	s.jobs[j.ID] = j
+	stored := *j // 保存副本：worker 修改的是 store 里的这一份，调用方手里的 j 不会被并发修改
+	s.jobs[j.ID] = &stored
 	s.mu.Unlock()
 	if err := os.MkdirAll(s.Dir(j.ID), 0o755); err != nil {
 		return err

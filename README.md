@@ -7,7 +7,7 @@
 > - 🤗 **HuggingFace 模型**：下载后直接 `vllm serve`，配合同步好的 vLLM 镜像即可在国内部署推理服务
 > - 📦 **GitHub Release 文件**：kubectl 插件、k9s、各种 CLI 工具的安装包
 >
-> 🏠 **可自托管**：Fork 后一条命令完成初始化，同步到你自己的华为云，还可以同时复制到阿里云 ACR、腾讯云 TCR、Harbor 或内网仓库。HuggingFace 模型按 [CNCF ModelPack](https://github.com/modelpack/model-spec) 规范存放，可以和 modctl 等工具直接配合使用。
+> 🏠 **可自托管**：Fork 后一条命令完成初始化，同步到你自己的华为云，还可以同时复制到阿里云 ACR、腾讯云 TCR、Harbor 或内网仓库；也可以不依赖 GitHub，用 [docker compose 私有化部署](#-私有化部署docker-compose)。HuggingFace 模型按 [CNCF ModelPack](https://github.com/modelpack/model-spec) 规范存放，可以和 modctl 等工具直接配合使用。
 
 <div align="center">
 
@@ -33,6 +33,7 @@
 - [GitHub Release 文件](#-github-release-文件)
 - [在 Kubernetes / Compose 中使用](#-在-kubernetes--compose-中使用)
 - [Fork 部署你自己的同步服务](#-fork-部署你自己的同步服务)
+- [私有化部署（docker compose）](#-私有化部署docker-compose)
 - [自建实时镜像代理](#-自建实时镜像代理)
 - [常见问题](#-常见问题)
 - [贡献与支持](#-贡献)
@@ -105,12 +106,13 @@ curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools
 | `swr-mirror file <GitHub Release 地址>` | 下载 Release 文件；没同步时直接从 GitHub 下载 |
 | `swr-mirror search vllm` | 搜索已同步的镜像、模型与文件 |
 | `swr-mirror check <名称或地址>...` | 检查上游是否存在；写错时给出纠正建议（漏写用户名、近似标签、近似版本或文件名） |
-| `swr-mirror request <名称或地址>...` | 先检查上游，再在浏览器中打开已填好标题的同步请求，自动选择模板 |
+| `swr-mirror request <名称或地址>...` | 先检查上游，再在浏览器中打开已填好标题的同步请求，自动选择模板；设置了 `SWR_MIRROR_SERVER` 时直接提交到[私有化同步服务](#-私有化部署docker-compose)（`--wait` 等待完成） |
+| `swr-mirror serve` | 运行私有化同步服务（通常用 docker compose 部署） |
 
 - **多源回退**：已同步的内容优先从国内镜像仓库下载，并逐个校验 sha256；没同步的自动换下一个来源，不用等同步。`--source` 可以指定只用某个来源，例如 `--source modelscope`。
 - **下载更稳更快**：大文件分段并行下载（`-c` 设置连接数，默认 4），`hf` 还会同时下载多个文件（`-j`，默认 3）。中断后重新运行会断点续传；只对网络中断、超时、429、5xx 这类临时错误按指数退避重试。
 - HuggingFace 地址默认 `https://hf-mirror.com`，可以用 `--hf-endpoint` 或环境变量 `HF_ENDPOINT` 修改；受限（gated）模型可以设置 `HF_TOKEN`。
-- `--mirror <域名>/<命名空间>`（或环境变量 `SWR_MIRROR`）切换到你 Fork 后自己的镜像仓库。认证走标准 Registry 流程，不绑定华为云。
+- `--mirror <域名>/<命名空间>`（或环境变量 `SWR_MIRROR`）切换到你 Fork 后自己的镜像仓库，内网 HTTP 仓库写成 `http://<地址>/<命名空间>`。认证走标准 Registry 流程，不绑定华为云；需要登录的仓库设置 `SWR_MIRROR_USERNAME` / `SWR_MIRROR_PASSWORD`。
 - 下面各节里的 `curl ... | bash` 脚本仍然可用，适合不想安装程序的场景。
 
 ---
@@ -323,14 +325,16 @@ bash tools/setup-fork.sh --registry swr.cn-east-3.myhuaweicloud.com --namespace 
 | `.github/workflows/swr-cleanup.yml` | 存储占用报告与过期标签清理（默认只报告） |
 | `.github/workflows/release.yml` | 推送 `v*` 标签时构建并发布安装包，同步到国内镜像仓库 |
 | `.github/workflows/go-ci.yml` | Go 测试、交叉编译与联网冒烟测试 |
+| `.github/workflows/server-ci.yml` | 私有化部署端到端测试（docker compose） |
 | `.github/actions/swr-mirror/` | 从当前提交编译 swr-mirror，供各工作流使用 |
 | `.github/scripts/sync-image.sh`、`sync-file.sh`、`sync-hf.sh` | 各类同步流程：校验、复制、设为公开、回复结果 |
 | `.github/scripts/common.sh` | 共用函数：回复、权限、上游检查、额外目标 |
 | `.github/scripts/extra-target.sh` | 复制到额外同步目标 |
 | `.github/scripts/swr-login.sh` | 由 AK/SK 计算 SWR 长期登录凭据并登录 |
-| `.github/scripts/build-index.py`、`manifest_info.py` | 生成已同步清单；解析架构与大小用于回复 |
+| `.github/scripts/build-index.py` | 生成已同步清单 |
 | `.github/scripts/install-tools.sh` | 安装 skopeo 与 oras（校验 sha256） |
-| `cmd/swr-mirror/` | 命令行工具，以及工作流使用的内部命令（`normalize`、`check`、`swr`、`modelpack`） |
+| `cmd/swr-mirror/` | 命令行工具，以及工作流使用的内部命令（`normalize`、`check`、`swr`、`modelpack`、`manifest-info`） |
+| `internal/server`、`Dockerfile`、`deploy/` | 私有化同步服务（`swr-mirror serve`）、服务镜像与 docker compose 部署文件 |
 | `internal/names` | 名称规范化：命令行工具与同步工作流共用的唯一实现 |
 | `internal/upstream` | 上游存在性检查与纠正建议 |
 | `internal/huaweicloud` | SWR 管理接口（AK/SK 签名），取代华为云 CLI |
@@ -341,6 +345,85 @@ bash tools/setup-fork.sh --registry swr.cn-east-3.myhuaweicloud.com --namespace 
 | `tools/setup-fork.sh` | Fork 后一键初始化 |
 | `tools/*-pull.sh` | 不安装程序时使用的下载脚本 |
 | `dockerproxy/` | 自建实时镜像代理的部署文档 |
+
+---
+
+## 🏢 私有化部署（docker compose）
+
+不想依赖 GitHub，或者要在公司内网使用时，可以把整套同步服务部署在自己的服务器上：用网页或命令行提交同步，服务器（必要时通过代理）从海外拉取，推送到自带的镜像仓库或你已有的 Harbor / 华为云 SWR / 阿里云 ACR，局域网内的机器从这里拉取。
+
+```
+  浏览器 / swr-mirror request ──▶ 同步服务 :8080 ──（代理）──▶ Docker Hub、ghcr.io、Ollama、HuggingFace、GitHub
+                                       │ skopeo / oras
+                                       ▼
+  docker pull / swr-mirror ◀──── 镜像仓库 :5000（自带 registry:2，或 Harbor、SWR、ACR 等）
+```
+
+### 部署
+
+服务器需要 Docker 与 Docker Compose v2.23 及以上。所需镜像都已同步到华为云 SWR，国内可以直接拉取。
+
+```bash
+mkdir swr-mirror && cd swr-mirror
+base=https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/deploy
+curl -fsSL -o docker-compose.yml $base/docker-compose.yml
+curl -fsSL -o .env $base/.env.example
+vi .env                        # 按需修改：代理、目标仓库、管理令牌等
+docker compose up -d
+docker compose exec server cat /data/admin-token   # 没有设置 ADMIN_TOKEN 时自动生成的管理令牌
+```
+
+浏览器打开 `http://<服务器>:8080`，右上角填入管理令牌，就可以提交同步、查看实时日志和已同步内容：
+
+- 一次可以混合填写镜像、Ollama 模型、HuggingFace 模型和 GitHub Release 地址，按类别分别建任务。
+- 同步前同样会检查上游，写错名字时给出建议；任务可以取消、重新同步，服务重启后未完成的任务会自动续跑。
+- 同步逻辑与 GitHub 版完全相同（执行的就是同一套脚本），结果页给出拉取命令。
+
+### 客户端
+
+```bash
+export SWR_MIRROR_SERVER=http://<服务器>:8080
+export SWR_MIRROR_TOKEN=<管理令牌>          # 只有提交同步请求需要
+
+swr-mirror request --wait vllm/vllm-openai:latest   # 提交到私有服务并等待完成
+swr-mirror image vllm/vllm-openai:latest            # 镜像仓库地址自动从服务获取
+swr-mirror hf Qwen/Qwen3-0.6B
+swr-mirror search vllm
+```
+
+内网机器访问不了 GitHub 时，可以直接从同步服务下载命令行工具：`http://<服务器>:8080/dl/swr-mirror-linux-amd64`（网页「客户端」页列出了全部平台）。`hf-pull.sh` 等下载脚本也由服务提供：`http://<服务器>:8080/tools/`。
+
+自带仓库使用 HTTP。Docker 默认只允许 `localhost` 走 HTTP，其他机器需要在 `/etc/docker/daemon.json` 中加入 `"insecure-registries": ["<服务器>:5000"]` 后重启 Docker；正式使用建议在前面加一层 HTTPS 反向代理，并设置 `PUBLIC_REGISTRY`。
+
+### 配置
+
+全部配置在 `.env` 中，常用项：
+
+| 变量 | 说明 |
+|------|------|
+| `ADMIN_TOKEN` | 管理令牌；留空自动生成，保存在数据卷的 `/data/admin-token` |
+| `READ_AUTH` | `true` 时查看任务和已同步内容也需要令牌 |
+| `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` | 访问上游用的代理；目标仓库与本机自动排除 |
+| `DOCKERHUB_MIRROR` | 没有代理时使用的 Docker Hub 镜像源 |
+| `HF_ENDPOINT` / `HF_TOKEN` | HuggingFace 地址（如 `https://hf-mirror.com`）与受限模型令牌 |
+| `GITHUB_PROXY` | GitHub 下载加速前缀 |
+| `REGISTRY` / `NAMESPACE` | 目标仓库，默认自带的 `registry:5000`、命名空间 `mirror` |
+| `REGISTRY_USERNAME` / `REGISTRY_PASSWORD` | 目标仓库登录凭据；华为云 SWR 也可以只填 `HW_AK` / `HW_SK` |
+| `REGISTRY_PLAIN_HTTP` / `REGISTRY_INSECURE` | 目标仓库使用 HTTP / 自签名证书 |
+| `PUBLIC_REGISTRY` / `PUBLIC_URL` | 客户端看到的仓库地址与服务地址；留空时按访问地址推算 |
+| `EXTRA_*` | 额外同步目标，与 GitHub 版相同 |
+| `WORKERS` / `JOB_TIMEOUT_HOURS` | 并发任务数、单个任务最长时间 |
+
+**改用已有仓库**：清空 `COMPOSE_PROFILES`（不再启动自带仓库），设置 `REGISTRY`、`NAMESPACE`、登录凭据，并把 `REGISTRY_PLAIN_HTTP` 改为 `false`。目标是华为云 SWR 时，同步的仓库会自动设为公开；其他仓库的访问权限由仓库自身控制。
+
+**安全设计**
+
+- 自带仓库拆成两个容器共用一份存储：可写的只在 compose 内部网络可见，对外的 5000 端口只读，局域网内的机器无法往仓库里推送。
+- 提交、重试、取消任务需要管理令牌；同步脚本拿不到管理令牌与仓库密码（通过只有服务可读的凭据文件登录）。
+- 输入的校验与 GitHub 版相同：只经环境变量传给脚本、严格的正则校验，不会拼进命令。
+- 服务以非 root 用户运行；大文件下载到数据卷，不占用容器层。
+
+**自行构建镜像**：`docker build -t swr-mirror-server .`（在仓库根目录），然后把 `.env` 里的 `SERVER_IMAGE` 改成 `swr-mirror-server`。
 
 ---
 

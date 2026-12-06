@@ -126,7 +126,7 @@ sync() {
     size=$(printf '%s' "$info" | sed -n 2p)
     if $model; then archs="Ollama 模型"; elif [ "$multi" != all ]; then archs="$archs（仅同步了 linux/amd64）"; fi
 
-    if skopeo inspect --retry-times 2 --raw "docker://$target" > "$tmp/dst.json" 2>/dev/null &&
+    if skopeo inspect --retry-times 2 "${SKOPEO_T[@]}" --raw "docker://$target" > "$tmp/dst.json" 2>/dev/null &&
        [ "$(skopeo manifest-digest "$tmp/dst.json")" = "$digest" ]; then
       status="目标仓库已有相同摘要的镜像，跳过复制"
     else
@@ -134,8 +134,8 @@ sync() {
         timeout 120m oras copy "${ORAS_TO[@]}" "$img" "$target" > /dev/null 2> "$tmp/err"
       else
         # --preserve-digests 保证与源镜像摘要一致；源镜像格式需要转换时会失败，此时退回普通复制
-        timeout 120m skopeo copy --retry-times 3 --multi-arch "$multi" --preserve-digests "docker://$img" "docker://$target" 2> "$tmp/err" ||
-          timeout 120m skopeo copy --retry-times 3 --multi-arch "$multi" "docker://$img" "docker://$target" 2> "$tmp/err"
+        timeout 120m skopeo copy --retry-times 3 "${SKOPEO_DST[@]}" --multi-arch "$multi" --preserve-digests "docker://$img" "docker://$target" 2> "$tmp/err" ||
+          timeout 120m skopeo copy --retry-times 3 "${SKOPEO_DST[@]}" --multi-arch "$multi" "docker://$img" "docker://$target" 2> "$tmp/err"
       fi || {
         report+="### ❌ \`$img\`"$'\n'"复制失败：$(clean "$(grep -m1 -iE 'error|denied|timeout|reset' "$tmp/err" || tail -1 "$tmp/err")")"$'\n\n'
         fail=$((fail + 1)); echo "::endgroup::"; continue

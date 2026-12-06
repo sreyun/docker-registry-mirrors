@@ -53,7 +53,7 @@ func NewRunner(cfg *Config, store *Store) (*Runner, error) {
 		store:    store,
 		queue:    make(chan int, 4096),
 		authDir:  filepath.Join(cfg.DataDir, "auth"),
-		regConf:  filepath.Join(cfg.DataDir, "containers", "registries.conf"),
+		regConf:  filepath.Join(cfg.DataDir, "config", "containers", "registries.conf"),
 		cancels:  map[int]context.CancelFunc{},
 		canceled: map[int]bool{},
 	}
@@ -328,6 +328,8 @@ func (r *Runner) env(j *Job, dir string) []string {
 		"DOCKER_CONFIG="+r.authDir,
 		"REGISTRY_AUTH_FILE="+filepath.Join(r.authDir, "config.json"),
 		"CONTAINERS_REGISTRIES_CONF="+r.regConf,
+		// skopeo 的用户级配置 $XDG_CONFIG_HOME/containers/registries.conf 优先于系统配置
+		"XDG_CONFIG_HOME="+filepath.Join(r.cfg.DataDir, "config"),
 		"TMPDIR="+filepath.Join(r.cfg.DataDir, "tmp"), // 模型等大文件落在数据卷上
 		"MULTI_ARCH="+multi,
 	)

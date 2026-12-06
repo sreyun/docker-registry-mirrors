@@ -18,10 +18,14 @@ MIRROR_ARG="$PUB_REG/${NAMESPACE:-}"
 # 把推送地址换成客户端地址
 show() { printf '%s' "$PUB_REG${1#"${REGISTRY:-}"}"; }
 
-# oras 访问目标仓库的参数：HTTP（自带的 registry:2）或自签名证书。skopeo 由 registries.conf 的 insecure 处理
-ORAS_T=() ORAS_TO=()
+# 访问目标仓库的参数：HTTP（自带的 registry:2）或自签名证书
+ORAS_T=() ORAS_TO=() SKOPEO_T=() SKOPEO_DST=()
 if [ "${REGISTRY_PLAIN_HTTP:-}" = true ]; then ORAS_T=(--plain-http) ORAS_TO=(--to-plain-http)
 elif [ "${REGISTRY_INSECURE:-}" = true ]; then ORAS_T=(--insecure) ORAS_TO=(--to-insecure); fi
+# skopeo 关闭 TLS 校验后会自动回退到 HTTP
+if [ "${REGISTRY_PLAIN_HTTP:-}" = true ] || [ "${REGISTRY_INSECURE:-}" = true ]; then
+  SKOPEO_T=(--tls-verify=false) SKOPEO_DST=(--dest-tls-verify=false)
+fi
 
 is_swr() { [[ ${REGISTRY:-} == swr.*.myhuaweicloud.com ]]; }
 

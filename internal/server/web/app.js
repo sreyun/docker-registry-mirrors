@@ -218,7 +218,9 @@ function clientView() {
     li.innerHTML = `<a href="/dl/${esc(f)}">${esc(f)}</a>`;
     ul.appendChild(li);
   }
-  if (!(config.downloads || []).length) ul.innerHTML = `<li class="muted">镜像中没有附带客户端，可从项目 Releases 下载</li>`;
+  const hasDl = (config.downloads || []).length > 0;
+  if (!hasDl) ul.innerHTML = `<li class="muted">镜像中没有附带客户端，可从项目 Releases 下载</li>`;
+  $("client-install").hidden = !hasDl;
   const arch = "amd64";
   $("client-install").textContent =
     `# Linux（arm64 机器把 amd64 换成 arm64）\ncurl -fL -o /usr/local/bin/swr-mirror ${origin}/dl/swr-mirror-linux-${arch}\nchmod +x /usr/local/bin/swr-mirror\n\n` +
