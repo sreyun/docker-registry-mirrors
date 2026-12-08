@@ -1,6 +1,6 @@
 # 已同步清单
 
-> 由工作流自动生成，请勿手动编辑 · 镜像 **32** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **17** 个 · 更新于 2026-12-07 01:42 UTC
+> 由工作流自动生成，请勿手动编辑 · 镜像 **34** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **17** 个 · 更新于 2026-12-08 01:47 UTC
 
 按 `Ctrl + F` 搜索。没有找到？[同步镜像 / Ollama 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml) · [同步 HuggingFace 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-model.yml) · [同步文件](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml)
 
@@ -13,7 +13,7 @@
 
 拉取：`docker pull swr.cn-east-3.myhuaweicloud.com/sreyun/<名称>:<标签>`
 
-### docker.io（26）
+### docker.io（27）
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
@@ -28,7 +28,8 @@
 | `docker.io/infiniflow/ragflow` | `v0.26.1` | 3.3 GB | 0 |  |
 | `docker.io/jc21/nginx-proxy-manager` | `latest` | 363 MB | 1 |  |
 | `docker.io/justsong/one-api` | `latest` | 25 MB | 0 |  |
-| `docker.io/library/busybox` | `1.37` `1.36` | 33 MB | 311 |  |
+| `docker.io/library/alpine` | `3.19` | 22 MB | 1 |  |
+| `docker.io/library/busybox` | `1.37` `1.36` | 33 MB | 330 |  |
 | `docker.io/library/mysql` | `8.4` `5.7.44` | 608 MB | 0 |  |
 | `docker.io/library/nginx` | `1.27` | 544 MB | 1 |  |
 | `docker.io/library/registry` | `2` | 56 MB | 0 |  |
@@ -37,7 +38,7 @@
 | `docker.io/nginx` | `stable-alpine3.21-perl` `latest` | 89 MB | 1 |  |
 | `docker.io/nginxinc/nginx-unprivileged` | `1.19-alpine` | 64 MB | 0 |  |
 | `docker.io/node` | `22-alpine` `20-alpine` | 101 MB | 164 |  |
-| `docker.io/p3terx/aria2-pro` | `latest` | 12 MB | 3 |  |
+| `docker.io/p3terx/aria2-pro` | `latest` | 12 MB | 5 |  |
 | `docker.io/postgres` | `18-alpine` | 114 MB | 4 |  |
 | `docker.io/rustfs/rustfs` | `latest` | 133 MB | 1 |  |
 | `docker.io/uozi/nginx-ui` | `latest` | 110 MB | 1 |  |
@@ -60,13 +61,19 @@
 |---|---|---|---|---|
 | `gcr.io/distroless/static-debian12` | `nonroot` | 702 KB | 1 |  |
 
+### mcr.microsoft.com（1）
+
+| 名称 | 标签 | 大小 | 拉取次数 | 更新 |
+|---|---|---|---|---|
+| `mcr.microsoft.com/playwright/python` | `v1.49.1-jammy` | 1.6 GB | 1 |  |
+
 ## Ollama 模型
 
 下载：`curl -fsSL https://cdn.jsdelivr.net/gh/sreyun/docker-registry-mirrors@main/tools/ollama-pull.sh | bash -s -- <模型>:<标签>`，然后 `ollama run <模型>:<标签>`
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
-| `smollm` | `135m` | 87 MB | 13 |  |
+| `smollm` | `135m` | 87 MB | 14 |  |
 
 ## HuggingFace 模型（vLLM）
 
@@ -74,7 +81,7 @@
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
-| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 1.4 GB | 44 |  |
+| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 1.4 GB | 46 |  |
 
 ## 文件（GitHub Release）
 
@@ -87,8 +94,8 @@
 | `github.com/alibaba/nacos` | `2.4.3__nacos-server-2.4.3.tar.gz` | 146 MB | 2 |  |
 | `github.com/aristocratos/btop` | `v1.4.8__btop-x86_64-unknown-linux-musl.tar.gz` `v1.4.8__btop-aarch64-unknown-linux-musl.tar.gz` | 2 MB | 2 |  |
 | `github.com/docker/compose` | `v5.8.0__docker-compose-linux-x86_64` `v5.8.0__docker-compose-linux-aarch64` | 64 MB | 2 |  |
-| `github.com/emqx/emqx` | `v5.8.9__emqx-5.8.9-ubuntu22.04-arm64.tar.gz` `v5.8.9__emqx-5.8.9-ubuntu22.04-amd64.tar.gz` `v5.8.9__emqx-5.8.9-el9-arm64.tar.gz` `v5.8.9__emqx-5.8.9-el9-amd64.tar.gz` `v5.8.9__emqx-5.8.9-el8-arm64.tar.gz` `v5.8.9__emqx-5.8.9-el8-amd64.tar.gz` | 413 MB | 15 |  |
-| `github.com/etcd-io/etcd` | `v3.5.17__etcd-v3.5.17-linux-arm64.tar.gz` `v3.5.17__etcd-v3.5.17-linux-amd64.tar.gz` | 37 MB | 0 |  |
+| `github.com/emqx/emqx` | `v5.8.9__emqx-5.8.9-ubuntu22.04-arm64.tar.gz` `v5.8.9__emqx-5.8.9-ubuntu22.04-amd64.tar.gz` `v5.8.9__emqx-5.8.9-el9-arm64.tar.gz` `v5.8.9__emqx-5.8.9-el9-amd64.tar.gz` `v5.8.9__emqx-5.8.9-el8-arm64.tar.gz` `v5.8.9__emqx-5.8.9-el8-amd64.tar.gz` | 413 MB | 16 |  |
+| `github.com/etcd-io/etcd` | `v3.5.17__etcd-v3.5.17-linux-arm64.tar.gz` `v3.5.17__etcd-v3.5.17-linux-amd64.tar.gz` | 37 MB | 2 |  |
 | `github.com/jqlang/jq` | `jq-1.8.2__jq-linux-amd64` | 2 MB | 27 |  |
 | `github.com/minio/mc` | `RELEASE.2025-08-13T08-35-41Z__mc.linux-arm64.RELEASE.2025-08-13T08-35-41Z` `RELEASE.2025-08-13T08-35-41Z__mc.linux-amd64.RELEASE.2025-08-13T08-35-41Z` | 56 MB | 9 |  |
 | `github.com/minio/minio` | `RELEASE.2022-05-26T05-48-41Z__minio.linux-arm64.RELEASE.2022-05-26T05-48-41Z` `RELEASE.2022-05-26T05-48-41Z__minio.linux-amd64.RELEASE.2022-05-26T05-48-41Z` | 180 MB | 9 |  |

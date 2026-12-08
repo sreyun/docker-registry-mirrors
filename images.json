@@ -79,7 +79,7 @@
     "v5.8.9__emqx-5.8.9-el8-amd64.tar.gz"
    ],
    "public": true,
-   "downloads": 15,
+   "downloads": 16,
    "size": 433223053,
    "updated": ""
   },
@@ -92,7 +92,7 @@
     "v3.5.17__etcd-v3.5.17-linux-amd64.tar.gz"
    ],
    "public": true,
-   "downloads": 0,
+   "downloads": 2,
    "size": 39283607,
    "updated": ""
   },
@@ -305,7 +305,7 @@
     "c1899de289a04d12100db370d81485cdf75e47ca"
    ],
    "public": true,
-   "downloads": 44,
+   "downloads": 46,
    "size": 1519207673,
    "updated": ""
   },
@@ -445,6 +445,18 @@
   },
   {
    "kind": "image",
+   "source": "docker.io/library/alpine",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/alpine",
+   "tags": [
+    "3.19"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 23260729,
+   "updated": ""
+  },
+  {
+   "kind": "image",
    "source": "docker.io/library/busybox",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/busybox",
    "tags": [
@@ -452,7 +464,7 @@
     "1.36"
    ],
    "public": true,
-   "downloads": 311,
+   "downloads": 330,
    "size": 34577045,
    "updated": ""
   },
@@ -566,7 +578,7 @@
     "latest"
    ],
    "public": true,
-   "downloads": 3,
+   "downloads": 5,
    "size": 12749775,
    "updated": ""
   },
@@ -707,6 +719,18 @@
    "updated": ""
   },
   {
+   "kind": "image",
+   "source": "mcr.microsoft.com/playwright/python",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/mcr.microsoft.com/playwright/python",
+   "tags": [
+    "v1.49.1-jammy"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 1764933675,
+   "updated": ""
+  },
+  {
    "kind": "model",
    "source": "registry.ollama.ai/library/smollm",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/registry.ollama.ai/library/smollm",
@@ -714,7 +738,7 @@
     "135m"
    ],
    "public": true,
-   "downloads": 13,
+   "downloads": 14,
    "size": 91739413,
    "updated": ""
   }
