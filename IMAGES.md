@@ -1,6 +1,6 @@
 # 已同步清单
 
-> 由工作流自动生成，请勿手动编辑 · 镜像 **34** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **17** 个 · 更新于 2026-12-08 01:47 UTC
+> 由工作流自动生成，请勿手动编辑 · 镜像 **38** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **17** 个 · 更新于 2026-12-08 03:35 UTC
 
 按 `Ctrl + F` 搜索。没有找到？[同步镜像 / Ollama 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml) · [同步 HuggingFace 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-model.yml) · [同步文件](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml)
 
@@ -13,7 +13,7 @@
 
 拉取：`docker pull swr.cn-east-3.myhuaweicloud.com/sreyun/<名称>:<标签>`
 
-### docker.io（27）
+### docker.io（31）
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
@@ -28,12 +28,16 @@
 | `docker.io/infiniflow/ragflow` | `v0.26.1` | 3.3 GB | 0 |  |
 | `docker.io/jc21/nginx-proxy-manager` | `latest` | 363 MB | 1 |  |
 | `docker.io/justsong/one-api` | `latest` | 25 MB | 0 |  |
-| `docker.io/library/alpine` | `3.19` | 22 MB | 1 |  |
+| `docker.io/library/alpine` | `3.23` `3.21` `3.20` `3.19` | 105 MB | 8 |  |
 | `docker.io/library/busybox` | `1.37` `1.36` | 33 MB | 330 |  |
+| `docker.io/library/golang` | `1.27.4-alpine` `1.27-alpine` `1.27` `1.26-alpine` `1.24-alpine` `1.22-alpine` `1.20-bullseye` | 11.6 GB | 19 |  |
 | `docker.io/library/mysql` | `8.4` `5.7.44` | 608 MB | 0 |  |
-| `docker.io/library/nginx` | `1.27` | 544 MB | 1 |  |
+| `docker.io/library/nginx` | `1.27-alpine` `1.27` | 704 MB | 6 |  |
+| `docker.io/library/node` | `24.22.3-alpine3.24` `22-alpine` `22` `20-alpine` | 2.3 GB | 8 |  |
+| `docker.io/library/python` | `3.11-slim-bookworm` `3.11-slim` | 602 MB | 2 |  |
 | `docker.io/library/registry` | `2` | 56 MB | 0 |  |
 | `docker.io/linuxserver/nginx` | `amd64-1.28.0` | 56 MB | 0 |  |
+| `docker.io/moby/buildkit` | `buildx-stable-1` | 623 MB | 1 |  |
 | `docker.io/mysql` | `5.7.44` `5.7.43` `5.7.42` `5.7.41` | 580 MB | 2 |  |
 | `docker.io/nginx` | `stable-alpine3.21-perl` `latest` | 89 MB | 1 |  |
 | `docker.io/nginxinc/nginx-unprivileged` | `1.19-alpine` | 64 MB | 0 |  |
@@ -59,7 +63,7 @@
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
-| `gcr.io/distroless/static-debian12` | `nonroot` | 702 KB | 1 |  |
+| `gcr.io/distroless/static-debian12` | `nonroot` | 3 MB | 5 |  |
 
 ### mcr.microsoft.com（1）
 
@@ -81,7 +85,7 @@
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
-| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 1.4 GB | 46 |  |
+| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 1.4 GB | 47 |  |
 
 ## 文件（GitHub Release）
 

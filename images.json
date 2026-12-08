@@ -305,7 +305,7 @@
     "c1899de289a04d12100db370d81485cdf75e47ca"
    ],
    "public": true,
-   "downloads": 46,
+   "downloads": 47,
    "size": 1519207673,
    "updated": ""
   },
@@ -448,11 +448,14 @@
    "source": "docker.io/library/alpine",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/alpine",
    "tags": [
+    "3.23",
+    "3.21",
+    "3.20",
     "3.19"
    ],
    "public": true,
-   "downloads": 1,
-   "size": 23260729,
+   "downloads": 8,
+   "size": 110610129,
    "updated": ""
   },
   {
@@ -466,6 +469,24 @@
    "public": true,
    "downloads": 330,
    "size": 34577045,
+   "updated": ""
+  },
+  {
+   "kind": "image",
+   "source": "docker.io/library/golang",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/golang",
+   "tags": [
+    "1.27.4-alpine",
+    "1.27-alpine",
+    "1.27",
+    "1.26-alpine",
+    "1.24-alpine",
+    "1.22-alpine",
+    "1.20-bullseye"
+   ],
+   "public": true,
+   "downloads": 19,
+   "size": 12471501248,
    "updated": ""
   },
   {
@@ -486,11 +507,40 @@
    "source": "docker.io/library/nginx",
    "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/nginx",
    "tags": [
+    "1.27-alpine",
     "1.27"
    ],
    "public": true,
-   "downloads": 1,
-   "size": 570113483,
+   "downloads": 6,
+   "size": 738561007,
+   "updated": ""
+  },
+  {
+   "kind": "image",
+   "source": "docker.io/library/node",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/node",
+   "tags": [
+    "24.22.3-alpine3.24",
+    "22-alpine",
+    "22",
+    "20-alpine"
+   ],
+   "public": true,
+   "downloads": 8,
+   "size": 2436026402,
+   "updated": ""
+  },
+  {
+   "kind": "image",
+   "source": "docker.io/library/python",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/library/python",
+   "tags": [
+    "3.11-slim-bookworm",
+    "3.11-slim"
+   ],
+   "public": true,
+   "downloads": 2,
+   "size": 631674721,
    "updated": ""
   },
   {
@@ -515,6 +565,18 @@
    "public": true,
    "downloads": 0,
    "size": 58655250,
+   "updated": ""
+  },
+  {
+   "kind": "image",
+   "source": "docker.io/moby/buildkit",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.io/moby/buildkit",
+   "tags": [
+    "buildx-stable-1"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 653154029,
    "updated": ""
   },
   {
@@ -654,8 +716,8 @@
     "nonroot"
    ],
    "public": true,
-   "downloads": 1,
-   "size": 718462,
+   "downloads": 5,
+   "size": 3586819,
    "updated": ""
   },
   {
