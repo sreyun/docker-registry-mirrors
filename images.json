@@ -49,7 +49,7 @@
     "v1.4.8__btop-aarch64-unknown-linux-musl.tar.gz"
    ],
    "public": true,
-   "downloads": 2,
+   "downloads": 3,
    "size": 2041425,
    "updated": ""
   },
@@ -62,7 +62,7 @@
     "v5.8.0__docker-compose-linux-aarch64"
    ],
    "public": true,
-   "downloads": 2,
+   "downloads": 3,
    "size": 66597578,
    "updated": ""
   },
@@ -305,7 +305,7 @@
     "c1899de289a04d12100db370d81485cdf75e47ca"
    ],
    "public": true,
-   "downloads": 47,
+   "downloads": 50,
    "size": 1519207673,
    "updated": ""
   },
@@ -317,7 +317,7 @@
     "3.20"
    ],
    "public": true,
-   "downloads": 6,
+   "downloads": 7,
    "size": 3630933,
    "updated": ""
   },
@@ -427,7 +427,7 @@
     "latest"
    ],
    "public": true,
-   "downloads": 1,
+   "downloads": 4,
    "size": 380169170,
    "updated": ""
   },
@@ -454,7 +454,7 @@
     "3.19"
    ],
    "public": true,
-   "downloads": 8,
+   "downloads": 16,
    "size": 110610129,
    "updated": ""
   },
@@ -485,7 +485,7 @@
     "1.20-bullseye"
    ],
    "public": true,
-   "downloads": 19,
+   "downloads": 31,
    "size": 12471501248,
    "updated": ""
   },
@@ -511,7 +511,7 @@
     "1.27"
    ],
    "public": true,
-   "downloads": 6,
+   "downloads": 10,
    "size": 738561007,
    "updated": ""
   },
@@ -526,7 +526,7 @@
     "20-alpine"
    ],
    "public": true,
-   "downloads": 8,
+   "downloads": 12,
    "size": 2436026402,
    "updated": ""
   },
@@ -539,7 +539,7 @@
     "3.11-slim"
    ],
    "public": true,
-   "downloads": 2,
+   "downloads": 6,
    "size": 631674721,
    "updated": ""
   },
@@ -640,7 +640,7 @@
     "latest"
    ],
    "public": true,
-   "downloads": 5,
+   "downloads": 6,
    "size": 12749775,
    "updated": ""
   },
@@ -706,6 +706,18 @@
    "public": true,
    "downloads": 5,
    "size": 50354234388,
+   "updated": ""
+  },
+  {
+   "kind": "image",
+   "source": "docker.m.daocloud.io/library/golang",
+   "target": "swr.cn-east-3.myhuaweicloud.com/sreyun/docker.m.daocloud.io/library/golang",
+   "tags": [
+    "1.27-alpine"
+   ],
+   "public": true,
+   "downloads": 1,
+   "size": 589871175,
    "updated": ""
   },
   {

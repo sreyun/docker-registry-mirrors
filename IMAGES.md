@@ -1,6 +1,6 @@
 # 已同步清单
 
-> 由工作流自动生成，请勿手动编辑 · 镜像 **38** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **17** 个 · 更新于 2026-12-08 03:35 UTC
+> 由工作流自动生成，请勿手动编辑 · 镜像 **39** 个 · Ollama 模型 **1** 个 · HuggingFace 模型 **1** 个 · 文件仓库 **17** 个 · 更新于 2026-12-10 00:52 UTC
 
 按 `Ctrl + F` 搜索。没有找到？[同步镜像 / Ollama 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-image.yml) · [同步 HuggingFace 模型](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-model.yml) · [同步文件](https://github.com/sreyun/docker-registry-mirrors/issues/new?template=sync-file.yml)
 
@@ -17,7 +17,7 @@
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
-| `docker.io/alpine` | `3.20` | 3 MB | 6 |  |
+| `docker.io/alpine` | `3.20` | 3 MB | 7 |  |
 | `docker.io/docker` | `27-dind` `27-cli` | 199 MB | 4 |  |
 | `docker.io/gitlab/gitlab-ce` | `19.0.2-ce.0` | 1.2 GB | 0 |  |
 | `docker.io/golang` | `1.27-alpine` `1.22-alpine` | 142 MB | 4 |  |
@@ -26,15 +26,15 @@
 | `docker.io/henrygd/beszel` | `latest` | 12 MB | 1 |  |
 | `docker.io/hiromuhota/webspoon` | `latest` | 1.1 GB | 1 |  |
 | `docker.io/infiniflow/ragflow` | `v0.26.1` | 3.3 GB | 0 |  |
-| `docker.io/jc21/nginx-proxy-manager` | `latest` | 363 MB | 1 |  |
+| `docker.io/jc21/nginx-proxy-manager` | `latest` | 363 MB | 4 |  |
 | `docker.io/justsong/one-api` | `latest` | 25 MB | 0 |  |
-| `docker.io/library/alpine` | `3.23` `3.21` `3.20` `3.19` | 105 MB | 8 |  |
+| `docker.io/library/alpine` | `3.23` `3.21` `3.20` `3.19` | 105 MB | 16 |  |
 | `docker.io/library/busybox` | `1.37` `1.36` | 33 MB | 330 |  |
-| `docker.io/library/golang` | `1.27.4-alpine` `1.27-alpine` `1.27` `1.26-alpine` `1.24-alpine` `1.22-alpine` `1.20-bullseye` | 11.6 GB | 19 |  |
+| `docker.io/library/golang` | `1.27.4-alpine` `1.27-alpine` `1.27` `1.26-alpine` `1.24-alpine` `1.22-alpine` `1.20-bullseye` | 11.6 GB | 31 |  |
 | `docker.io/library/mysql` | `8.4` `5.7.44` | 608 MB | 0 |  |
-| `docker.io/library/nginx` | `1.27-alpine` `1.27` | 704 MB | 6 |  |
-| `docker.io/library/node` | `24.22.3-alpine3.24` `22-alpine` `22` `20-alpine` | 2.3 GB | 8 |  |
-| `docker.io/library/python` | `3.11-slim-bookworm` `3.11-slim` | 602 MB | 2 |  |
+| `docker.io/library/nginx` | `1.27-alpine` `1.27` | 704 MB | 10 |  |
+| `docker.io/library/node` | `24.22.3-alpine3.24` `22-alpine` `22` `20-alpine` | 2.3 GB | 12 |  |
+| `docker.io/library/python` | `3.11-slim-bookworm` `3.11-slim` | 602 MB | 6 |  |
 | `docker.io/library/registry` | `2` | 56 MB | 0 |  |
 | `docker.io/linuxserver/nginx` | `amd64-1.28.0` | 56 MB | 0 |  |
 | `docker.io/moby/buildkit` | `buildx-stable-1` | 623 MB | 1 |  |
@@ -42,7 +42,7 @@
 | `docker.io/nginx` | `stable-alpine3.21-perl` `latest` | 89 MB | 1 |  |
 | `docker.io/nginxinc/nginx-unprivileged` | `1.19-alpine` | 64 MB | 0 |  |
 | `docker.io/node` | `22-alpine` `20-alpine` | 101 MB | 164 |  |
-| `docker.io/p3terx/aria2-pro` | `latest` | 12 MB | 5 |  |
+| `docker.io/p3terx/aria2-pro` | `latest` | 12 MB | 6 |  |
 | `docker.io/postgres` | `18-alpine` | 114 MB | 4 |  |
 | `docker.io/rustfs/rustfs` | `latest` | 133 MB | 1 |  |
 | `docker.io/uozi/nginx-ui` | `latest` | 110 MB | 1 |  |
@@ -58,6 +58,12 @@
 | `ghcr.io/nezhahq/nezha` | `v1.14.9` | 30 MB | 1 |  |
 | `ghcr.io/open-webui/open-webui` | `latest` | 1.4 GB | 0 |  |
 | `ghcr.io/tapdata/tapdata` | `latest` | 2.1 GB | 4 |  |
+
+### docker.m.daocloud.io（1）
+
+| 名称 | 标签 | 大小 | 拉取次数 | 更新 |
+|---|---|---|---|---|
+| `docker.m.daocloud.io/library/golang` | `1.27-alpine` | 563 MB | 1 |  |
 
 ### gcr.io（1）
 
@@ -85,7 +91,7 @@
 
 | 名称 | 标签 | 大小 | 拉取次数 | 更新 |
 |---|---|---|---|---|
-| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 1.4 GB | 47 |  |
+| `qwen/qwen3-0.6b` | `main` `c1899de289a04d12100db370d81485cdf75e47ca` | 1.4 GB | 50 |  |
 
 ## 文件（GitHub Release）
 
@@ -96,8 +102,8 @@
 | `github.com/adoptium/temurin17-binaries` | `jdk-17.0.13-2B11__OpenJDK17U-jre_x64_linux_hotspot_17.0.13_11.tar.gz` `jdk-17.0.13-2B11__OpenJDK17U-jre_aarch64_linux_hotspot_17.0.13_11.tar.gz` | 87 MB | 2 |  |
 | `github.com/adoptium/temurin8-binaries` | `jdk8u514-b01__OpenJDK8U-jdk_x64_linux_hotspot_8u514b01.tar.gz` `jdk8u514-b01__OpenJDK8U-jdk_aarch64_linux_hotspot_8u514b01.tar.gz` | 197 MB | 14 |  |
 | `github.com/alibaba/nacos` | `2.4.3__nacos-server-2.4.3.tar.gz` | 146 MB | 2 |  |
-| `github.com/aristocratos/btop` | `v1.4.8__btop-x86_64-unknown-linux-musl.tar.gz` `v1.4.8__btop-aarch64-unknown-linux-musl.tar.gz` | 2 MB | 2 |  |
-| `github.com/docker/compose` | `v5.8.0__docker-compose-linux-x86_64` `v5.8.0__docker-compose-linux-aarch64` | 64 MB | 2 |  |
+| `github.com/aristocratos/btop` | `v1.4.8__btop-x86_64-unknown-linux-musl.tar.gz` `v1.4.8__btop-aarch64-unknown-linux-musl.tar.gz` | 2 MB | 3 |  |
+| `github.com/docker/compose` | `v5.8.0__docker-compose-linux-x86_64` `v5.8.0__docker-compose-linux-aarch64` | 64 MB | 3 |  |
 | `github.com/emqx/emqx` | `v5.8.9__emqx-5.8.9-ubuntu22.04-arm64.tar.gz` `v5.8.9__emqx-5.8.9-ubuntu22.04-amd64.tar.gz` `v5.8.9__emqx-5.8.9-el9-arm64.tar.gz` `v5.8.9__emqx-5.8.9-el9-amd64.tar.gz` `v5.8.9__emqx-5.8.9-el8-arm64.tar.gz` `v5.8.9__emqx-5.8.9-el8-amd64.tar.gz` | 413 MB | 16 |  |
 | `github.com/etcd-io/etcd` | `v3.5.17__etcd-v3.5.17-linux-arm64.tar.gz` `v3.5.17__etcd-v3.5.17-linux-amd64.tar.gz` | 37 MB | 2 |  |
 | `github.com/jqlang/jq` | `jq-1.8.2__jq-linux-amd64` | 2 MB | 27 |  |
